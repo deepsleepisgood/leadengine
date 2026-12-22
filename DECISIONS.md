@@ -825,3 +825,9 @@ The reply emails (phases 4–5) already signed with name and title (`writers.def
 - **Company name in a question.** "Is any deal at Converge waiting on SOC 2?" was blocked for having no evidence id. A sentence that ends in "?" is no longer counted as a claim; statements still need an id.
 
 **Eval after the fixes:** 12/12 components, 35/35 metrics, 110/110 cases. The second-model verifier is now 3/3. These re-runs used 24 model calls (about $0.025).
+
+## D114: Neon re-copied; `pg-migrate --replace` no longer hangs; the cost log is copied too
+
+- **Hang.** `--replace` cleared the tables (TRUNCATE holds an exclusive lock until commit) and then looked up each table's columns on a second connection. That lookup waited on the first connection forever, so the run sat idle for 15 minutes. The first copy never hit this because Neon was empty, so nothing was cleared. The column lookup now happens before the clear. The stuck run was rolled back, so Neon kept its old data in full the whole time.
+- **Cost log.** `api_usage`, the table behind the Costs tab, is created only on the first metered call, so it was missing in Neon and the copy skipped it. The copy now creates it first (`costs.ensure()`).
+- **Result (2026-12-22):** 580 rows in 36 tables, with counts matching `data/leads.db`. Converge in Neon is `convergeins.com`, 49 Cold, rank 6, Thomas Kang primary, drafts 4–7 discarded and draft 8 open.

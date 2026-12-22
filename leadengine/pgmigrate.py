@@ -42,6 +42,8 @@ def migrate(source: Path | None = None, replace: bool = False, log=print) -> dic
         db.init()
         from .flow import engine
         engine.init()                       # the engine's own table (flow_pending)
+        from . import costs
+        costs.ensure()                      # api_usage (Costs tab) is otherwise made on the first metered call
 
         with db.connect() as c:
             targets = {r[0] for r in c.execute(
@@ -57,14 +59,16 @@ def migrate(source: Path | None = None, replace: bool = False, log=print) -> dic
             filled = ", ".join(f"{t}={n}" for t, n in have.items() if n)
             raise RuntimeError(f"the Postgres database already has data ({filled}); use --replace to overwrite it")
 
+        # Read the Postgres columns BEFORE the truncate: TRUNCATE holds an exclusive lock until commit, and a
+        # column lookup on a second connection would wait on it forever (D114: --replace hung).
+        with db.connect() as tc:
+            pgcols = {t: {r[1] for r in tc.execute(f"PRAGMA table_info({t})")} for t in tables}
         with db.connect() as c:
             if replace:
                 c.execute("TRUNCATE " + ", ".join(tables) + " RESTART IDENTITY CASCADE")
             for t in tables:
                 cols = [r[1] for r in src.execute(f"PRAGMA table_info({t})")]
-                with db.connect() as tc:
-                    pgcols = {r[1] for r in tc.execute(f"PRAGMA table_info({t})")}
-                cols = [x for x in cols if x in pgcols]
+                cols = [x for x in cols if x in pgcols[t]]
                 rows = src.execute(f"SELECT {', '.join(cols)} FROM {t}").fetchall()
                 sql = f"INSERT INTO {t}({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)})"
                 for i in range(0, len(rows), BATCH):
