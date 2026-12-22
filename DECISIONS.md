@@ -831,3 +831,14 @@ The reply emails (phases 4–5) already signed with name and title (`writers.def
 - **Hang.** `--replace` cleared the tables (TRUNCATE holds an exclusive lock until commit) and then looked up each table's columns on a second connection. That lookup waited on the first connection forever, so the run sat idle for 15 minutes. The first copy never hit this because Neon was empty, so nothing was cleared. The column lookup now happens before the clear. The stuck run was rolled back, so Neon kept its old data in full the whole time.
 - **Cost log.** `api_usage`, the table behind the Costs tab, is created only on the first metered call, so it was missing in Neon and the copy skipped it. The copy now creates it first (`costs.ensure()`).
 - **Result (2026-12-22):** 580 rows in 36 tables, with counts matching `data/leads.db`. Converge in Neon is `convergeins.com`, 49 Cold, rank 6, Thomas Kang primary, drafts 4–7 discarded and draft 8 open.
+
+## D115: Deployed for the demo on Railway with Neon; no login (your call: online for the demo only)
+
+- **Where:** Railway project `sprinto-leadengine`, service `leadengine`, at https://leadengine-production-72affc12.up.railway.app. The data is in Neon (`LEADENGINE_DATABASE_URL`).
+- **Start:** `railway.json`/`Procfile`, Python 3.14 (`.python-version`), started with `--no-schedule`. The server never starts a live Serper or Hunter run by itself (D24). The conversation loop runs.
+- **Google:** the client file and token come from `GMAIL_CLIENT_SECRET_JSON` and `GMAIL_TOKEN_JSON` (base64), written to `~/.leadengine` on startup only if missing. Gmail read succeeded from the server on first boot. The OAuth app is in Testing mode, so the refresh token lasts 7 days from authorization, which covers the demo.
+- **Safety unchanged:** autopilot off, real recipients off, every send redirected to your inbox.
+- **Evals on the server:** results are also stored in the `settings` table (`runner.publish()`, run after every eval). `/api/evals` reads files first, then the database.
+- **Guardrail fix found by the test subset:** the D113 money rule let "$20 a month" through when the evidence said "$20M". The number and its unit must now both match.
+- **Test subset run:** redirect, senders, validators, writers, outreach, dataset and flow_api. All 113 tests pass. The other 20 test files were not run.
+- **Not committed;** the deploy was uploaded from the working folder with `railway up`.

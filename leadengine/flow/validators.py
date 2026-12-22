@@ -368,7 +368,15 @@ def _amounts_from_prospect(text: str, ctx: dict) -> bool:
     src = " ".join(json.dumps(e, ensure_ascii=False, default=str) for e in evidence_index(ctx).values()
                    if isinstance(e, dict) and e.get("kind", "prospect") != "sprinto")
     src = normalize_amounts(src.replace(",", ""))
-    return all(normalize_amounts(a.replace(",", "")).strip() in src for a in amounts)
+    units = r"(?:thousand|million|billion)"
+
+    def found(a: str) -> bool:     # "$20" must not match "$20M": the number AND its unit (or no unit) must agree
+        n = normalize_amounts(a.replace(",", "")).strip()
+        num, _, unit = n.partition(" ")
+        pat = (r"(?<![\d.])" + re.escape(num) + (r"\s*" + re.escape(unit) + r"\b" if unit
+                                                   else r"(?![\d.]*\s*" + units + r"\b)(?![\d])"))
+        return re.search(pat, src) is not None
+    return all(found(a) for a in amounts)
 
 
 # --- 3. forbidden content and links -----------------------------------------------------------------

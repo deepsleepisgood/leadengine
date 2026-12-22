@@ -80,6 +80,7 @@ def main() -> None:
     if args.cmd == "eval":
         from .evals import runner
         rep = runner.run(only=[x.strip() for x in args.only.split(",") if x.strip()] or None)
+        runner.publish()
         sys.exit(0 if not rep["summary"]["critical_failed"] else 1)
 
     if args.cmd == "learn-sim":

@@ -289,3 +289,14 @@ The engine syncs each lead to Zoho CRM (Accounts, Contacts and Deals, with a not
 3. Run `python -m leadengine.flow.crm.zoho check`. It shows your org and Deal stages, and lists any of our stages missing in Zoho: create them, or set `ZOHO_STAGE_MAP`.
 
 Records from the dummy dataset appear in Zoho as "[Demo] …". The offline demo and the tests never touch Zoho.
+
+## Hosting on Railway (with Neon)
+
+- **Start:** `railway.json` / `Procfile` run `python -m leadengine serve --host 0.0.0.0 --port $PORT --no-schedule`. `--no-schedule` turns off the 8 AM live run on the server, so Serper and Hunter are spent only when you click Run. Reply checks, follow-ups and booking still run.
+- **Data:** set `LEADENGINE_DATABASE_URL` to the Neon address. Copy the laptop data with `python -m leadengine pg-migrate --replace`.
+- **Variables:** every key from `.env`, plus two new ones for the Google files (Gmail and Calendar share the token):
+  - `GMAIL_CLIENT_SECRET_JSON`: the contents of `~/.leadengine/gmail_client_secret.json`, raw JSON or base64.
+  - `GMAIL_TOKEN_JSON`: the contents of `~/.leadengine/gmail_token.json`, raw JSON or base64.
+  - On startup, each one is written to its file only if that file is missing. The value is never logged.
+- **Evals tab:** `data/` is not uploaded, so `python -m leadengine eval` also saves the results in the database (`settings`: `eval_latest`, `eval_history`). The server reads them from there.
+- **Windows:** call `railway.exe` directly, not the `railway` wrapper, when a value contains `&`. The wrapper runs through cmd.exe, which cuts the value at `&`.

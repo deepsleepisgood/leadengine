@@ -74,6 +74,35 @@ SECRETS_DIR = Path(_str("LEADENGINE_SECRETS_DIR", str(Path.home() / ".leadengine
 GMAIL_CLIENT_SECRET_FILE = Path(_str("GMAIL_CLIENT_SECRET_FILE", str(SECRETS_DIR / "gmail_client_secret.json")))
 GMAIL_TOKEN_FILE = Path(_str("GMAIL_TOKEN_FILE", str(SECRETS_DIR / "gmail_token.json")))
 
+
+def _secret_file_from_env(var: str, path: Path) -> None:
+    """D115 (hosting): on a server with no ~/.leadengine, the two Google files can come from variables
+    GMAIL_CLIENT_SECRET_JSON and GMAIL_TOKEN_JSON (the file's JSON, raw or base64). Written once, only when the
+    file is missing, with owner-only permissions; the value is never logged."""
+    raw = os.getenv(var, "").strip()
+    if not raw or path.exists():
+        return
+    import base64, binascii, json as _json
+    if not raw.startswith("{"):
+        try:
+            raw = base64.b64decode(raw).decode("utf-8")
+        except (binascii.Error, UnicodeDecodeError, ValueError):
+            return
+    try:
+        _json.loads(raw)
+    except ValueError:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(raw, encoding="utf-8")
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
+_secret_file_from_env("GMAIL_CLIENT_SECRET_JSON", GMAIL_CLIENT_SECRET_FILE)
+_secret_file_from_env("GMAIL_TOKEN_JSON", GMAIL_TOKEN_FILE)
+
 # Resend
 RESEND_API_KEY = _str("RESEND_API_KEY")
 RESEND_FROM = _str("RESEND_FROM")                      # e.g. "Name <name@yourdomain.com>" on a verified domain

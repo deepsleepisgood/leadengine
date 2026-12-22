@@ -837,12 +837,34 @@ def run(log=print, only: list[str] | None = None) -> dict:
     return report
 
 
-def latest() -> dict | None:
+def _from_db(key: str):
+    try:
+        from ..outreach import store
+        return store.get_setting(key)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def publish() -> None:
+    """D115: copy the latest report and the history into the database (settings table), so a deployed server
+    without data/evals (git-ignored) still shows them. Called after a run, once the real database is back."""
+    from ..outreach import store
+    rep = latest(files_only=True)
+    if rep:
+        store.set_setting("eval_latest", rep)
+        store.set_setting("eval_history", history(files_only=True))
+
+
+def latest(files_only: bool = False) -> dict | None:
     p = OUT_DIR / "latest.json"
-    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+    if p.exists():
+        return json.loads(p.read_text(encoding="utf-8"))
+    return None if files_only else _from_db("eval_latest")
 
 
-def history(limit: int = 20) -> list[dict]:
+def history(limit: int = 20, files_only: bool = False) -> list[dict]:
+    if not files_only and not list(OUT_DIR.glob("eval-*.json")):
+        return (_from_db("eval_history") or [])[:limit]
     out = []
     for p in sorted(OUT_DIR.glob("eval-*.json"), reverse=True)[:limit]:
         try:
