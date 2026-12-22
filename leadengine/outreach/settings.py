@@ -61,6 +61,9 @@ SPRINTO_FACTS = [f.strip() for f in _str("SPRINTO_FACTS", _FACTS_DEFAULT).split(
 # with a note saying who it was written for. Guardrails still run against the real prospect.
 DEMO_REDIRECT_TO = _str("DEMO_REDIRECT_TO")
 DEMO_SUBJECT_PREFIX = _str("DEMO_SUBJECT_PREFIX", "[Demo] ")
+# D120: "no" hides the "[DEMO REDIRECT] Written for ..." line at the top of redirected emails (the redirect itself
+# stays on). For a live demo where an agent replies from the redirect inbox as the prospect. Default yes.
+DEMO_REDIRECT_NOTE = _str("DEMO_REDIRECT_NOTE", "yes").lower() not in ("no", "false", "0", "off")
 # With a real provider and no redirect, sending is blocked unless this is "yes" (real prospects get email).
 ALLOW_REAL_RECIPIENTS = _str("ALLOW_REAL_RECIPIENTS", "no").lower() in ("yes", "true", "1", "on")
 

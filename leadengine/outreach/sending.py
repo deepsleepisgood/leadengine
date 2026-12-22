@@ -21,6 +21,8 @@ def compose(draft: dict) -> str:
 
 
 def redirect_note(contact: dict | None, company_name: str, to: str | None) -> str:
+    if not settings.DEMO_REDIRECT_NOTE:
+        return ""
     who = ", ".join(x for x in [(contact or {}).get("name"), (contact or {}).get("title")] if x)
     return (f"[DEMO REDIRECT] Written for {who or 'the point of contact'} <{to}> at {company_name}. "
             f"Delivered to this inbox instead, so no prospect receives it.\n\n")

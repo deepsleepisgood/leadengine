@@ -885,3 +885,9 @@ NuPlay AI dry run: "what does the demo cover? ... a meeting at 1:00 PM on Friday
 - **What:** `SEND_NOW` (outreach settings, default no; set to yes in `outreach.env`). When on: no send window, no 24 h thread gap (engine `DEMO_PACE`), no daily send cap (flow and first-email guardrails), no 30-day company cooldown. Still enforced: DEMO_REDIRECT_TO (every email goes to the redirect inbox), suppression list, provider readiness, stale/new-reply checks. Turn it off (delete the line) after the demo.
 - **Tests:** `tests/test_outreach.py` pins `SEND_NOW=False` so the cap and cooldown tests still check the normal rules. Subset OK, `flow demo` 16/16.
 - **NuPlay AI reset:** the queued email (outbox 6, the old "1:00 pm is taken" offer) and all flow rows deleted in Neon; its 3 calendar holds deleted; Zoho account, contact and deal deleted (search afterwards: 0). Company and contact (Jordan Lee) kept.
+
+## D120 — Hide the redirect note; NuPlay reset again (2026-12-23)
+- **Why:** NuPlay rerun worked (reply read as Interested, Friday 1:00 PM IST booked from a free calendar, confirmation sent 3 s after approval), but the reply written in the redirect inbox spoke as the seller ("Hi Jordan … we will cover how Sprinto …"). Most likely the replier read our "[DEMO REDIRECT] Written for Jordan Lee …" line and took itself for the sender.
+- **What:** `DEMO_REDIRECT_NOTE` (outreach settings, default yes; `no` in `outreach.env`) hides that line. The redirect itself, the "[Demo]" subject prefix and every guardrail are unchanged. Tests that check the note pin it on.
+- **NuPlay reset:** the Friday 25 Dec 1:00 PM IST calendar event, Zoho account/contact/deal and all flow rows deleted. Company and contact kept.
+- **Follow-up:** the "[Demo]" subject prefix is also off for the demo (`DEMO_SUBJECT_PREFIX=` empty in `outreach.env`); the redirect test pins it on.

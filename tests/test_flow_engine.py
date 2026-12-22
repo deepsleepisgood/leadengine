@@ -214,6 +214,8 @@ class SendTimeTests(Base):
 
     def test_demo_redirect_applies_to_flow_sends(self):
         osettings.DEMO_REDIRECT_TO = "me@inbox.example"
+        saved_note, osettings.DEMO_REDIRECT_NOTE = osettings.DEMO_REDIRECT_NOTE, True   # outreach.env may hide it
+        self.addCleanup(setattr, osettings, "DEMO_REDIRECT_NOTE", saved_note)
         w = self.world()
         res = w.sender.send("me@inbox.example", "Compliance at Acme", "First")
         w.thread = res.thread_id

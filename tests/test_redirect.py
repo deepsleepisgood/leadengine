@@ -18,7 +18,10 @@ class TestRedirect(Base):
     def setUp(self):
         super().setUp()
         self.saved_r = {k: getattr(settings, k) for k in ("DEMO_REDIRECT_TO", "ALLOW_REAL_RECIPIENTS", "SENDER_NAME",
-                                                          "OUTREACH_FOOTER", "POSTAL_ADDRESS")}
+                                                          "OUTREACH_FOOTER", "POSTAL_ADDRESS", "DEMO_REDIRECT_NOTE",
+                                                          "DEMO_SUBJECT_PREFIX")}
+        settings.DEMO_REDIRECT_NOTE = True   # outreach.env may hide the note for a live demo
+        settings.DEMO_SUBJECT_PREFIX = "[Demo] "   # ...and the subject prefix
         settings.SENDER_NAME, settings.OUTREACH_FOOTER = "Test Sender", "Sprinto · https://sprinto.com"
         self.sender = RealFake()
         self.orig = guardrails.get_sender, sending.get_sender
