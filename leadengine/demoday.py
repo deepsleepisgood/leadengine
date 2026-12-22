@@ -37,7 +37,8 @@ AGENT = {"interested": "interested", "confirm_slot": "interested", "reschedule":
          "unsubscribe": "not_interested", "wrong_person": "wrong_person", "auto_reply": "auto_reply"}
 KIND = {"first_touch": "first email", "slot_offer": "meeting times", "slot_nudge": "a nudge about times",
         "reply": "a reply", "confirmation": "the meeting confirmation", "booked_change": "an update to the call",
-        "follow_up": "a follow-up", "clarify": "a clarifying question"}
+        "follow_up": "a follow-up", "clarify": "a clarifying question",
+        "win_back": "one last note asking what made it a no"}
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS reply_readings (
     message_id INTEGER PRIMARY KEY,

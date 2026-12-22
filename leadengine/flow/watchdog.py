@@ -19,7 +19,7 @@ BREAKER_BOUNCE_RATE = float(os.getenv("BREAKER_BOUNCE_RATE", "0.05") or 0.05)
 BREAKER_LAST_SENDS = 20
 
 # which autopilot switch a message kind belongs to
-SCOPE_OF_KIND = {"first_touch": "first_touch", "follow_up": "follow_ups", "closing": "follow_ups",
+SCOPE_OF_KIND = {"win_back": "conversation_replies", "first_touch": "first_touch", "follow_up": "follow_ups", "closing": "follow_ups",
                  "slot_nudge": "slot_nudges", "reply": "conversation_replies", "conversation": "conversation_replies",
                  "courtesy": "conversation_replies", "clarify": "conversation_replies",
                  "slot_offer": "conversation_replies", "booked_change": "booked_call_changes",

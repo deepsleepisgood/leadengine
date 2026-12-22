@@ -46,6 +46,7 @@ KINDS = {
     "slot_offer": {"max_words": 70, "slots": True},
     "slot_nudge": {"max_words": 50, "slots": True},
     "closing": {"max_words": 60, "slots": False},
+    "win_back": {"max_words": 90, "slots": False},
     "courtesy_close": {"max_words": 40, "slots": False},
     "booked_change": {"max_words": 40, "slots": None},      # slots only for countered / missed_call
     "handoff_summary": {"max_words": None, "slots": False, "email": False},
@@ -183,11 +184,11 @@ def model_schema_error(prompt_name: str, obj, ctx: dict | None = None) -> str | 
 
     flags = lambda: need("risk_flags", lambda v: isinstance(v, list), "a list")  # noqa: E731
     human = lambda: need("needs_human", lambda v: isinstance(v, bool), "true or false")  # noqa: E731
-    if prompt_name in ("follow_up", "conversation", "slot_offer", "slot_nudge"):
+    if prompt_name in ("follow_up", "conversation", "slot_offer", "slot_nudge", "win_back"):
         need("subject", _is_str, "a string")
         need("body", lambda v: _is_str(v) and v.strip(), "a non-empty string")
         human(), flags()
-    if prompt_name in ("follow_up", "conversation"):
+    if prompt_name in ("follow_up", "conversation", "win_back"):
         need("claims_used", lambda v: isinstance(v, list) and all(_is_str(i) for i in v), "a list of evidence ids")
         need("cta", lambda v: v in CTA, "one of call|question|none")
     if prompt_name == "conversation":
@@ -219,7 +220,7 @@ def model_schema_error(prompt_name: str, obj, ctx: dict | None = None) -> str | 
             need(k, lambda v: isinstance(v, bool), "true or false")
         need("reasons", lambda v: isinstance(v, list), "a list")
     # Word limits per message type (5.x): checked here too, so the single repair call can fix them.
-    if prompt_name in ("follow_up", "conversation", "slot_offer", "slot_nudge") and _is_str(obj.get("body")):
+    if prompt_name in ("follow_up", "conversation", "slot_offer", "slot_nudge", "win_back") and _is_str(obj.get("body")):
         lim = KINDS[prompt_name]["max_words"]
         n = word_count(obj["body"])
         if n >= lim:
@@ -442,7 +443,7 @@ def check_structure(draft: dict, ctx: dict) -> dict:
         limit = 2 if (kind == "slot_offer" and ctx.get("lead_timezone_known") is False) else 1
         if not 1 <= len(a) <= limit:
             probs.append(f"{len(a)} asks; a slot email asks once for a number (plus the time zone if unknown)")
-    elif kind in ("follow_up", "conversation"):
+    elif kind in ("follow_up", "conversation", "win_back"):
         if cta == "call":
             if len(a) != 1:
                 probs.append(f"{len(a)} asks (exactly one, matching cta=call)")

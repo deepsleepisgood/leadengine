@@ -49,7 +49,7 @@ INTENTS = ("interested", "question", "slot_question", "objection", "not_interest
            "auto_reply", "unsubscribe", "unclear", "confirm_slot", "reschedule", "change_booked_call",
            "missed_call")
 SENT_KINDS = ("first_touch", "follow_up", "reply", "slot_offer", "slot_nudge", "closing", "booked_change",
-              "confirmation", "clarify", "courtesy")
+              "confirmation", "clarify", "courtesy", "win_back")
 EXEMPT_GAP = frozenset({"confirmation", "booked_change"})   # may go out inside the 24 h gap
 TIMER_KINDS = ("follow_up", "slot_nudge", "resume", "hold_expired", "no_show_check")
 HUMAN_ACTIONS = ("pause", "resume", "take_over", "close", "park", "convince", "mark_held", "mark_no_show",
@@ -91,7 +91,8 @@ def _build_table() -> None:
     _t(EARLY, "inbound:interested", ["interested"], ["offer_slots"])
     _t(EARLY, "inbound:question", ["conversing", H], ["draft_reply"])
     _t(EARLY, "inbound:objection", ["conversing", H], ["draft_reply", "hand_to_human"])
-    _t(EARLY + SLOT_STATES, "inbound:not_interested", ["closed_not_interested", H], ["close", "hand_to_human"])
+    _t(EARLY + SLOT_STATES, "inbound:not_interested", ["closed_not_interested", "conversing", H],
+       ["close", "win_back", "hand_to_human"])
     _t(EARLY + SLOT_STATES, "inbound:wrong_person", ["closed_wrong_person"], ["add_contact"])
     _t(EARLY + SLOT_STATES, "inbound:auto_reply", ["paused"], ["pause"])
     # booking stage
@@ -123,7 +124,8 @@ def _build_table() -> None:
     _t("suppressed", "inbound:unsubscribe", ["="], ["none"])
 
     # timers
-    _t(EARLY, "timer:follow_up", ["=", "follow_up_due", "closed_no_response"], ["draft_follow_up", "close"])
+    _t(EARLY, "timer:follow_up", ["=", "follow_up_due", "closed_no_response", "closed_not_interested"],
+       ["draft_follow_up", "close"])
     _t(("slots_offered", "slot_nudge_due", "reschedule_offered"), "timer:slot_nudge",
        ["=", "slot_nudge_due", H], ["nudge", "hand_to_human"])
     _t("paused", "timer:resume", list(AGENT_OPEN) + [H], ["resume"])
@@ -593,7 +595,7 @@ def _h_sent(c: _Ctx):
         st["last_out"] = c.at
     if kind == "first_touch" and not c.s["facts"].get("first"):
         c.s["facts"]["first"] = d.get("msg_id")
-    if kind in ("reply", "slot_offer", "slot_nudge", "booked_change", "confirmation", "clarify"):
+    if kind in ("reply", "slot_offer", "slot_nudge", "booked_change", "confirmation", "clarify", "win_back"):
         st["owes"] = False
     cur = c.cur
     fu, rep, nudge = c.n("fu"), c.n("rep"), c.n("nudge")
@@ -630,6 +632,8 @@ def _h_sent(c: _Ctx):
             c.timer("slot_nudge", c.bdays(ndays[min(nudge[0], len(ndays) - 1)]))
     elif kind == "booked_change" and cur == "reschedule_offered":
         c.timer("slot_nudge", c.bdays(ndays[min(nudge[0], len(ndays) - 1)]))
+    elif kind == "win_back" and cur in EARLY:
+        c.timer("follow_up", c.bdays(config.WIN_BACK_WAIT_DAYS))   # silence after it: close (see _h_timer)
 
 
 def _h_inbound(c: _Ctx):
@@ -707,16 +711,19 @@ def _h_inbound(c: _Ctx):
     elif k == "inbound:not_interested":
         if cur in BOOKED_STATES:
             c.handoff("declined after booking", stage=QUALIFIED)
+        elif config.WIN_BACK and not st.get("wb") and not d.get("hostile") and not d.get("stop_rule"):
+            # D124: the first "no" (any lead, Hot or not) gets one win-back email asking what made it a no
+            st["wb"] = True
+            c.cancel_outbox()
+            c.release_holds()
+            st["owes"] = True
+            c.go("conversing", CONVERSING_S)
+            c.write("win_back", 1, "conversation")
+            c.hold_timer()
         elif is_hot(s):
             c.handoff("hot lead declined", stage=REPLIED if cur in EARLY else QUALIFIED)
         else:
-            c.cancel_outbox()
-            c.release_holds()
-            until = c.atdt + timedelta(days=config.NOT_INTERESTED_COOLDOWN_DAYS)
-            c.effects.append({"do": "suppress", "reason": "not_interested", "until": clock.iso(until)})
-            if str(d.get("sentiment") or "").lower() in COURTEOUS:
-                c.write("courtesy", 1, "conversation")
-            c.go("closed_not_interested", CLOSED_NI)
+            _close_declined(c, courtesy=str(d.get("sentiment") or "").lower() in COURTEOUS)
     elif k == "inbound:wrong_person":
         ex = d.get("extracted") or {}
         ref = ex.get("referral") if isinstance(ex.get("referral"), dict) else ex
@@ -759,6 +766,17 @@ def _await_slot_reply(c: _Ctx):
     c.hold_timer()
 
 
+def _close_declined(c: _Ctx, courtesy: bool = False):
+    c.cancel_outbox()
+    c.release_holds()
+    until = c.atdt + timedelta(days=config.NOT_INTERESTED_COOLDOWN_DAYS)
+    c.effects.append({"do": "suppress", "reason": "not_interested", "until": clock.iso(until)})
+    if courtesy:
+        c.write("courtesy", 1, "conversation")
+    c.timer(None, None)
+    c.go("closed_not_interested", CLOSED_NI)
+
+
 def _answer(c: _Ctx):
     rep = c.n("rep")
     if rep[0] >= rep[1]:
@@ -781,6 +799,10 @@ def _h_timer(c: _Ctx):
         fu = c.n("fu")
         if st.get("owes"):
             c.timer("follow_up", c.bdays(1))            # never chase while we owe the lead a reply
+            return
+        if st.get("wb"):
+            # D124: they said no, got the one win-back email, and went quiet: close, no more emails
+            _close_declined(c)
             return
         gap = c.gap_until()
         if gap:

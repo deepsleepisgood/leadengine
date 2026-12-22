@@ -45,15 +45,18 @@ MAX_DEPTH = 8                                                            # effec
 
 WRITER_KIND = {"follow_up": "follow_up", "reply": "conversation", "slot_offer": "slot_offer",
                "slot_nudge": "slot_nudge", "closing": "closing", "courtesy": "courtesy_close",
-               "booked_change": "booked_change", "confirmation": "confirmation", "clarify": "conversation"}
-PURPOSE_OF = {"follow_up": "follow_up", "closing": "follow_up", "reply": "conversation", "courtesy": "conversation",
+               "booked_change": "booked_change", "confirmation": "confirmation", "clarify": "conversation",
+               "win_back": "win_back"}
+PURPOSE_OF = {"win_back": "conversation", "follow_up": "follow_up", "closing": "follow_up", "reply": "conversation", "courtesy": "conversation",
               "clarify": "conversation", "slot_offer": "slots", "slot_nudge": "slots",
               "booked_change": "booked_change", "confirmation": "booked_change"}
 BC_OUTCOME = {"accepted": "accepted", "countered": "countered", "missed": "missed_call", "ack_only": "ack_only",
               "cancel": "cancel_ack", "join_help": "join_help"}
 STATE_GOAL = {"follow_up": "a short follow-up with one new angle and one small ask",
               "closing": "a final courtesy note, no pitch", "reply": "answer the lead, then one small ask",
-              "courtesy": "a short thank-you, no ask", "slot_offer": "offer the call times (a first offer, or other times after the lead asked for different ones; "
+              "courtesy": "a short thank-you, no ask",
+              "win_back": "the lead said no: thank them, ask one easy question about what made it a no, add one "
+                          "relevant point, and say you will not email again unless they reply", "slot_offer": "offer the call times (a first offer, or other times after the lead asked for different ones; "
                             "a general acknowledgement is enough) and ask for the number that works (asking which time "
                             "zone they are in, when unknown, is part of that same ask)",
               "slot_nudge": "remind the lead of the open times and ask for the number that works (a time-zone "
@@ -947,6 +950,8 @@ def _writer_ctx(p: _Pass, fid: str, st: dict, kind: str, purpose: str, step_key:
         extra.update(first_email=outs[0]["body"] if outs else "", max=config.MAX_FOLLOWUPS,
                      previous_followups=[m for m in outs if m["intent"] == "follow_up"],
                      days_since_last_send=(clock.now() - last).days if last else "unknown")
+    elif kind == "win_back":
+        extra.update(first_email=outs[0]["body"] if outs else "")
     elif kind in ("reply", "courtesy", "clarify"):
         with db.connect() as c:
             r = c.execute("SELECT classified_intent, confidence FROM messages WHERE flow_id=? AND direction='in' AND "
@@ -1129,6 +1134,28 @@ def _do_write(p: _Pass, fid: str, eff: dict, *, depth: int = 0, regen_of: dict |
     except ValueError as e:
         subject, body, render_err = draft.get("subject") or "", draft.get("body") or "", f"render: {e}"
     checks = results + vres
+    if (regen_of is None and not template and not forced_hold and (not validators.passed(checks) or render_err)
+            and p.llm_ok(fid)):
+        # D124: the model broke a rule (a greeting, two asks, too long ...): rewrite ONCE with that reason, the
+        # same as clicking Regenerate, before holding the draft for a person.
+        why = (validators.hold_reason(checks) or render_err or "a check failed")[:600]
+        ctx2 = dict(ctx, reviewer_feedback=why, attempt=2)
+        d2 = writers.write(wkind, ctx2)
+        if d2 is not None and pend:
+            d2 = _with_pending(d2, pend, ctx2)
+        if d2 is not None and not d2.get("fallback"):
+            r2 = validators.validate(d2, ctx2)
+            v2 = validators.verify(d2, ctx2, r2)
+            try:
+                sub2, body2 = writers.render(d2, first_name=ctx2.get("first_name"),
+                                             slots=ctx2.get("offered_slots") or None,
+                                             lead_tz=st["who"].get("tz"), my_tz=config.MY_TZ)
+                if validators.passed(r2 + v2):
+                    log.info("flow %s: %s rewritten once after: %s", fid, step_key, why[:120])
+                    draft, ctx, results, vres, checks = d2, ctx2, r2, v2, r2 + v2
+                    subject, body, render_err = sub2, body2, None
+            except ValueError:
+                pass
     flags = [f for f in draft.get("risk_flags") or [] if f not in S.BENIGN_RISK]
     scope = watchdog.SCOPE_OF_KIND.get(kind, "conversation_replies")
     if forced_hold:

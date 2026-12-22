@@ -55,6 +55,10 @@ def gap_hours() -> int:
 
 AUTO_REPLY_DEFAULT_PAUSE_DAYS = _i("AUTO_REPLY_DEFAULT_PAUSE_DAYS", 5)
 NOT_INTERESTED_COOLDOWN_DAYS = _i("NOT_INTERESTED_COOLDOWN_DAYS", 182)
+# D124: a "no" (not an unsubscribe, not hostile) gets ONE win-back email asking what made it a no. The draft
+# goes to Review like every other email. Silence or a second "no" closes the lead as before.
+WIN_BACK = _yes("WIN_BACK", "yes")
+WIN_BACK_WAIT_DAYS = _i("WIN_BACK_WAIT_DAYS", 3)                # business days of silence, then close
 HOT_SCORE = _i("HOT_SCORE", 70)
 MIN_CONFIDENCE = _f("MIN_CONFIDENCE", 0.7)
 SEND_WINDOW = _s("SEND_WINDOW", "09:30-16:30")                  # lead's local time, business days

@@ -19,10 +19,11 @@ from ..outreach import grounding, settings
 from . import config, prompts, validators
 
 PROMPT_FOR = {"follow_up": "follow_up", "conversation": "conversation", "slot_offer": "slot_offer",
-              "slot_nudge": "slot_nudge", "booked_change": "booked_change", "handoff_summary": "handoff"}
+              "slot_nudge": "slot_nudge", "booked_change": "booked_change", "handoff_summary": "handoff",
+              "win_back": "win_back"}
 TEMPLATE_ONLY = {"closing", "courtesy_close"}
 KINDS = set(PROMPT_FOR) | TEMPLATE_ONLY
-WRITING_PROMPTS = {"follow_up", "conversation", "slot_offer", "slot_nudge", "booked_change"}  # get shared.md on top
+WRITING_PROMPTS = {"follow_up", "conversation", "slot_offer", "slot_nudge", "booked_change", "win_back"}  # get shared.md on top
 WRITER_TEMPERATURE = 0.3
 TEMPLATE_VERSION = "1.0"
 
@@ -157,6 +158,10 @@ def _blocks_for(kind: str, ctx: dict) -> dict:
              "evidence": _evidence_block(ctx), "lead_context": _lead_context(ctx),
              "role_playbook": ctx.get("role_playbook"), "product_facts": ctx.get("product_facts"),
              "turn_number": ctx.get("turn_number", 1)}
+    elif kind == "win_back":
+        b = {"thread": _thread_block(ctx.get("thread")), "latest_reply": ctx.get("latest_reply") or "(none)",
+             "evidence": _evidence_block(ctx), "lead_context": _lead_context(ctx),
+             "role_playbook": ctx.get("role_playbook"), "product_facts": ctx.get("product_facts")}
     elif kind == "slot_offer":
         b = {"thread": _thread_block(ctx.get("thread")), "slot_count": ctx.get("slot_count", config.SLOTS_OFFERED),
              "lead_timezone_known": str(bool(ctx.get("lead_timezone_known"))).lower(),
@@ -173,7 +178,7 @@ def _blocks_for(kind: str, ctx: dict) -> dict:
              "score_and_reasons": ctx.get("score_and_reasons") or _lead_context(ctx),
              "what_the_agent_tried": ctx.get("what_the_agent_tried") or "(not recorded)",
              "handoff_reason": ctx.get("handoff_reason") or "other"}
-    if kind in ("follow_up", "conversation") and style_txt:
+    if kind in ("follow_up", "conversation", "win_back") and style_txt:
         b["style_examples"] = style_txt
     if ctx.get("reviewer_feedback"):                # D116: Regenerate = fix what the reviewer flagged
         b["reviewer_feedback"] = ctx["reviewer_feedback"]
@@ -306,6 +311,10 @@ def _fallback(kind: str, ctx: dict) -> dict:
             body = ("To make this easy, reply with a number below, or name any window and I will fit it in.\n\n"
                     "{{SLOTS}}\n\nThis is the last time I will chase this, so no worries if the timing is off.")
         d.update(body=body, cta="call")
+    elif kind == "win_back":
+        d.update(body="Understood, and thank you for letting me know. So I can learn from it, could I ask what made "
+                      "it a no: timing, a setup that already works, or just not a priority right now? Either way, I "
+                      "will not email again unless you reply.", cta="question")
     elif kind == "closing":
         d["body"] = ("Last note from me on this. If compliance comes up later, a reply here any time is welcome "
                      "and I will pick it up.")
@@ -370,11 +379,20 @@ def strip_frame(body: str) -> str:
     return "\n".join(lines).strip()
 
 
+_GREET_LEAD = re.compile(r"^\s*(?:hi|hello|hey|dear)\b[^,.!?\n]{0,40}[,.!]\s*", re.I)
+
+
+def _strip_greeting(text: str) -> str:
+    """D124: a booked-change opening like "Hi Marco, Wednesday works." loses the greeting (code adds it)."""
+    t = _GREET_LEAD.sub("", text or "", count=1).strip()
+    return t[:1].upper() + t[1:] if t else t
+
+
 def _from_model(kind: str, out: dict, ctx: dict) -> dict:
     d = {"claims_used": list(out.get("claims_used") or []), "cta": out.get("cta") or "none", "next_action": None,
          "needs_human": bool(out.get("needs_human")), "risk_flags": list(out.get("risk_flags") or []),
          "notes": out.get("notes") or out.get("reason") or ""}
-    if kind in ("follow_up", "conversation", "slot_offer", "slot_nudge"):
+    if kind in ("follow_up", "conversation", "slot_offer", "slot_nudge", "win_back"):
         d["body"] = strip_frame(str(out.get("body") or ""))
         d["model_subject"] = out.get("subject")
     if kind == "follow_up":
@@ -384,8 +402,9 @@ def _from_model(kind: str, out: dict, ctx: dict) -> dict:
     if kind in ("slot_offer", "slot_nudge"):
         d["cta"] = "call"
     if kind == "booked_change":
-        d.update(opening=out.get("opening") or "", closing=out.get("closing") or "",
-                 body=_booked_change_body(ctx["outcome"], out.get("opening") or "", out.get("closing") or ""))
+        opening = _strip_greeting(str(out.get("opening") or ""))
+        d.update(opening=opening, closing=out.get("closing") or "",
+                 body=_booked_change_body(ctx["outcome"], opening, out.get("closing") or ""))
     if kind == "handoff_summary":
         # D113: code knows why it handed off; the model's guess is not kept (it once labelled a cold,
         # twice-declined lead "hot_lead_declined").

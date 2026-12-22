@@ -30,7 +30,7 @@ def fail(msg):
 
 
 LEADS = [("Northwind", "Priya Shah"), ("Bluepeak", "Marco Ruiz"), ("Cobalt", "Lena Okafor"),
-         ("Driftly", "Tom Becker"), ("Evergrid", "Asha Rao")]
+         ("Driftly", "Tom Becker"), ("Evergrid", "Asha Rao"), ("Fernhill", "Sam Ortiz"), ("Gladstone", "Noah Kim")]
 NAMES = [n for n, _ in LEADS]
 
 with tempfile.TemporaryDirectory() as d, demo_flow.sandbox(Path(d) / "x.db"):
@@ -40,7 +40,7 @@ with tempfile.TemporaryDirectory() as d, demo_flow.sandbox(Path(d) / "x.db"):
     W = {}
     shared = None
     for name, person in LEADS:
-        w = demo_flow.World(name=name, autopilot=False)
+        w = demo_flow.World(name=name, autopilot=False, **({"tier": "Warm", "score": 45} if name == "Gladstone" else {}))
         if shared:
             w.inbox, w.sender, w.cal = shared.inbox, shared.sender, shared.cal
         shared = shared or w
@@ -142,6 +142,14 @@ with tempfile.TemporaryDirectory() as d, demo_flow.sandbox(Path(d) / "x.db"):
                 f(w, st, new)
         return chk
 
+    def win_back_ok(w, st, new):
+        wb = [o for o in new if o["kind"] == "win_back"]
+        assert len(wb) == 1, f"expected one win-back email, got {[o['kind'] for o in new]}"
+        body = (wb[0]["body"] or "").split("\n\nNot the right person")[0].lower()
+        assert "?" in body, "the win-back email does not ask why"
+        assert "again" in body, "the win-back email does not promise to stop emailing"
+        assert not re.search(r"\b(call|meeting|demo)\b[^.?]*\?", body), "the win-back email asks for a call again"
+
     try:
         # interleaved, like a live demo: all from the same inbox
         step("Northwind", "Thanks Arnav. What exactly will the demo cover? And would Thursday at 2:30 PM IST work for a call?",
@@ -159,6 +167,15 @@ with tempfile.TemporaryDirectory() as d, demo_flow.sandbox(Path(d) / "x.db"):
         step("Bluepeak", "Actually, could we move it to Wednesday 30 December at 11 am instead?", None, "booked",
              booked_at("Wed", 11, 0))
         step("Cobalt", "Great, also what does Sprinto cost per year roughly?")          # pricing: a person by design
+        # D124: a "no" gets one win-back email; a reason is answered; a second "no" closes
+        step("Fernhill", "Hi Arnav,\n\nThanks for the reply and the details. After reviewing, I won't be moving\n"
+                         "forward with scheduling a demo at this time.", "win_back", "conversing", win_back_ok)
+        step("Gladstone", "No thanks, not interested.", "win_back", "conversing", win_back_ok)
+        step("Fernhill", "Honestly it's timing. Our first audit is planned for next year, so this isn't urgent yet.",
+             "reply", ("conversing", "interested", "slots_offered", "handed_to_human"))
+        step("Gladstone", "Still a no, thanks.", None, "closed_not_interested",
+             lambda w, st, new: None if "win_back" not in [o["kind"] for o in new] else (_ for _ in ()).throw(
+                 AssertionError("a second win-back was sent")))
         step("Driftly", "Please unsubscribe me from these emails.", None, ("closed_unsubscribed", "suppressed", "closed"))
         # a fresh email from the shared inbox with no thread: must NOT be guessed onto a lead
         step("Driftly", "Hi, following up on the demo you mentioned.", new_thread=True)

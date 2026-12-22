@@ -7,7 +7,7 @@
   const hms = iso => iso ? new Date(iso).toLocaleTimeString("en-GB", {timeZone: TZ, hour: "2-digit", minute: "2-digit", second: "2-digit"}) : "";
   const when = iso => iso ? new Date(iso).toLocaleString("en-GB", {timeZone: TZ, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}) : "";
   const KIND = {first_touch: "First email", slot_offer: "Meeting times", slot_nudge: "Nudge", reply: "Reply", confirmation: "Confirmation",
-    booked_change: "Call update", follow_up: "Follow-up", clarify: "Clarifying question", inbound: "Reply"};
+    booked_change: "Call update", follow_up: "Follow-up", clarify: "Clarifying question", win_back: "Last try (asks why)", inbound: "Reply"};
   async function call(path, opts) {
     const r = await fetch(path, opts);
     const j = await r.json().catch(() => ({}));

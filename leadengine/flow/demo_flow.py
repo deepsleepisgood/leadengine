@@ -56,6 +56,7 @@ CLASSIFY = {
     "Fair point, happy to compare notes on a call.": _cls("interested", sentiment="positive", summary="agrees"),
     "Thanks, but this is not something we need.": _cls("not_interested", sentiment="positive",
                                                         summary="polite no"),
+    "Still a no from our side, thanks.": _cls("not_interested", sentiment="positive", summary="second polite no"),
     "Not me, please talk to Priya Rao, our CISO.": _cls(
         "wrong_person", summary="refers to the CISO",
         referred_contact={"name": "Priya Rao", "title": "CISO", "email": "priya@{domain}"}),
@@ -369,16 +370,37 @@ def sc_objection_repeated(w):
     return "handed_to_human", "Conversing", [] if w.sent_kinds().count("reply") == 1 else ["expected one rebuttal"]
 
 
+def _win_back_sent(w):
+    """D124: the first "no" gets exactly one win-back email."""
+    n = w.sent_kinds().count("win_back")
+    return [] if n == 1 else [f"expected one win-back email, got {n}"]
+
+
 def sc_not_interested_cold(w):
     w.first_touch(); w.wait(days=1); w.reply("Thanks, but this is not something we need.")
+    extra = _win_back_sent(w)
+    w.wait(days=1); w.reply("Still a no from our side, thanks.")
     from ..outreach import store
-    extra = [] if store.is_suppressed(w.email) else ["not kept out of outreach"]
+    extra += [] if store.is_suppressed(w.email) else ["not kept out of outreach"]
+    return "closed_not_interested", "Closed, not interested", extra
+
+
+def sc_not_interested_silent(w):
+    w.first_touch(); w.wait(days=1); w.reply("Thanks, but this is not something we need.")
+    extra = _win_back_sent(w)
+    w.wait(days=7)                                    # no answer to the win-back: closed, no more emails
+    from ..outreach import store
+    extra += [] if store.is_suppressed(w.email) else ["not kept out of outreach"]
+    extra += [] if w.sent_kinds().count("win_back") == 1 and "follow_up" not in w.sent_kinds() else \
+        ["emailed again after the win-back"]
     return "closed_not_interested", "Closed, not interested", extra
 
 
 def sc_not_interested_hot(w):
     w.first_touch(); w.wait(days=1); w.reply("Thanks, but this is not something we need.")
-    return "handed_to_human", "Replied", []
+    extra = _win_back_sent(w)
+    w.wait(days=1); w.reply("Still a no from our side, thanks.")
+    return "handed_to_human", "Replied", extra
 
 
 def sc_wrong_person(w):
@@ -466,6 +488,8 @@ SCENARIOS = [
     ("objection_repeated", "objection repeated, then a person", sc_objection_repeated, {}),
     ("not_interested_cold", "not interested (not Hot)", sc_not_interested_cold, {"score": 45, "tier": "Warm"}),
     ("not_interested_hot", "not interested (Hot)", sc_not_interested_hot, {}),
+    ("not_interested_silent", "not interested, silent after the win-back", sc_not_interested_silent,
+     {"score": 45, "tier": "Warm"}),
     ("wrong_person", "wrong person with a referral", sc_wrong_person, {}),
     ("out_of_office", "out of office with a return date", sc_out_of_office, {}),
     ("unsubscribe", "unsubscribe", sc_unsubscribe, {}),

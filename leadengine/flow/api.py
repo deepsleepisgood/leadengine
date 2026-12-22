@@ -29,7 +29,7 @@ SERVICES = ["llm", "gmail_send", "gmail_read", "calendar", "hunter", "crm", "net
 # Settings-table keys shared with the engine / watchdog (outreach `settings` table, JSON values).
 SCOPES_KEY = "autopilot_scopes"          # {"first_touch": false, "follow_ups": false, ...}
 GLOBAL_PAUSE_KEY = "global_pause"        # true/false, or {"on": bool, "reason": str, "at": iso}
-PURPOSE_FOR_KIND = {"follow_up": "follow_up", "conversation": "conversation", "reply": "conversation",
+PURPOSE_FOR_KIND = {"win_back": "conversation", "follow_up": "follow_up", "conversation": "conversation", "reply": "conversation",
                     "clarify": "conversation", "slot_offer": "slots", "slot_nudge": "slots",
                     "booked_change": "booked_change", "handoff_summary": "handoff", "closing": "conversation",
                     "courtesy_close": "conversation"}

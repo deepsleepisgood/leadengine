@@ -914,3 +914,16 @@ NuPlay AI dry run: "what does the demo cover? ... a meeting at 1:00 PM on Friday
   6. "How long does SOC 2 take?" (not in product facts) made the whole reply a handoff. Conversation prompt: answer the part the facts cover, say the rest depends on their setup and is for the call; a person only when nothing can be answered.
 - **Result:** rehearsal ALL CHECKS PASSED (13 replies, 5 leads); 236 unit tests OK; `flow demo` 16/16; eval 10/12 components (107/110 cases). The two eval misses are a lead-brief opening line naming SOC 2/ISO 27001 for Converge and two edit summaries, display text only, not part of the reply loop; left as is the night before the demo.
 - **By design, still a person:** pricing questions, legal/contract terms, questionnaire requests, "is this automated?", and stray emails with no thread.
+
+## D124: One win-back email after a "no"; one automatic rewrite before holding a draft (23 Dec 2026)
+- **Why:** Enmacc said "I won't be moving forward with scheduling a demo at this time" and the agent closed the lead silently. A soft no is usually timing, owner or an existing setup, which the agent can answer, but it never asked.
+- **Win-back:** the first `not_interested` reply (any lead, Hot or not, before a call is booked) writes ONE `win_back` email (prompt `win_back.md` 1.0, writer kind `win_back`, cta=question, under 90 words). It accepts the no, asks one easy question about what made it a no, adds at most one relevant point, and promises no more emails unless they reply. It goes to Review like every draft. Holds are released; no suppression yet; state `conversing`; `st.wb=True` so it happens once.
+  - A reason in reply → handled as an objection/question (normal reply path).
+  - A second no → closes exactly as before (Hot → a person; otherwise closed + suppressed, a courtesy note if polite).
+  - Silence for `WIN_BACK_WAIT_DAYS` (3 business days) → closed + suppressed, no email.
+  - Never for unsubscribe, hostile, legal or stop-rule replies (they suppress at once), and not after a booking (still a person).
+  - Settings (flow/config.py): `WIN_BACK` (default yes), `WIN_BACK_WAIT_DAYS` (default 3).
+- **Automatic rewrite:** when a model draft fails a code check (greeting, two asks, too long ...), the engine now rewrites it once with that reason (same as Regenerate) and keeps the rewrite if it passes; otherwise it is held as before. Found in rehearsal: Driftly's reply (2 asks) and Bluepeak's call-change email (model wrote "Hi Marco,") were held.
+- Booked-change openings lose a leading greeting in code (`writers._strip_greeting`).
+- **No-reply thresholds (unchanged):** follow-ups at 3, 5, 7 business days after the previous email (max 3), then a closing note and close; unanswered slot offers nudged after 2 and 2 business days, then a person.
+- **Result:** rehearsal ALL CHECKS PASSED (17 replies, 7 leads, new Fernhill/Gladstone "no" cases); `flow demo` 17/17 (new: silent after the win-back).

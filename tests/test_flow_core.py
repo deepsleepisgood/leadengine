@@ -249,20 +249,61 @@ class TestReducerRules(unittest.TestCase):
             self.assertEqual(kinds(eff, "crm")[-1]["stage"], st["st"]["stage"])
         self.assertEqual(st["st"]["stage"], "Interested")
 
-    def test_not_interested_hot_vs_not_hot(self):
-        hot, _ = run(sent_first(fresh(tier="Hot", score=82)), inbound(plus(T0, days=1), "not_interested", "n1"))
-        self.assertEqual(hot["st"]["state"], "handed_to_human")
-        cold, (eff,) = run(sent_first(fresh(score=40)),
-                           inbound(plus(T0, days=1), "not_interested", "n1", sentiment="polite"))
+    def _after_win_back(self, **who):
+        """D124: the first "no" writes the one win-back email; returns the state after it is sent."""
+        st, (eff,) = run(sent_first(fresh(**who)), inbound(plus(T0, days=1), "not_interested", "n1"))
+        self.assertEqual(st["st"]["state"], "conversing")
+        self.assertEqual([w["msg"] for w in kinds(eff, "write")], ["win_back"])
+        self.assertFalse(kinds(eff, "suppress"))
+        st, _ = run(st, ev("sent", plus(T0, days=1, hours=1), kind="win_back", msg_id="wb1"))
+        self.assertEqual(st["st"]["next_act"], "follow_up")
+        return st
+
+    def test_first_no_gets_one_win_back_hot_or_not(self):
+        for who in ({"score": 40}, {"tier": "Hot", "score": 82}):
+            self._after_win_back(**who)
+        st, (eff,) = run(to_slots(self, sent_first(fresh()), plus(T0, days=1)),
+                         inbound(plus(T0, days=2), "not_interested", "n1"))
+        self.assertEqual(st["st"]["state"], "conversing")            # times were on offer: holds released
+        self.assertTrue([e for e in eff if e["do"] == "calendar" and e.get("op") == "release_holds"])
+        self.assertEqual([w["msg"] for w in kinds(eff, "write")], ["win_back"])
+
+    def test_no_win_back_for_hostile_stop_rule_or_when_off(self):
+        for kw in ({"hostile": True}, {"stop_rule": True}):
+            st, (eff,) = run(sent_first(fresh(score=40)), inbound(plus(T0, days=1), "not_interested", "n1", **kw))
+            self.assertIn(st["st"]["state"], ("closed_not_interested", "suppressed"))
+            self.assertFalse([w for w in kinds(eff, "write") if w["msg"] == "win_back"])
+        with mock.patch.object(config, "WIN_BACK", False):
+            st, _ = run(sent_first(fresh(score=40)), inbound(plus(T0, days=1), "not_interested", "n1"))
+        self.assertEqual(st["st"]["state"], "closed_not_interested")
+
+    def test_second_no_after_win_back_closes_as_before(self):
+        cold, (eff,) = run(self._after_win_back(score=40),
+                           inbound(plus(T0, days=2), "not_interested", "n2", sentiment="polite"))
         self.assertEqual((cold["st"]["state"], cold["st"]["stage"]), ("closed_not_interested", "Closed, not interested"))
         self.assertEqual([w["msg"] for w in kinds(eff, "write")], ["courtesy"])
         self.assertTrue(kinds(eff, "suppress")[0]["until"])
-        _, (eff,) = run(sent_first(fresh(score=40)), inbound(plus(T0, days=1), "not_interested", "n1",
-                                                             sentiment="negative"))
+        _, (eff,) = run(self._after_win_back(score=40), inbound(plus(T0, days=2), "not_interested", "n2",
+                                                                sentiment="negative"))
         self.assertFalse(kinds(eff, "write"))
-        by_score, _ = run(sent_first(fresh(tier=None, score=config.HOT_SCORE)),
-                          inbound(plus(T0, days=1), "not_interested", "n1"))
+        hot, _ = run(self._after_win_back(tier="Hot", score=82), inbound(plus(T0, days=2), "not_interested", "n2"))
+        self.assertEqual(hot["st"]["state"], "handed_to_human")
+        by_score, _ = run(self._after_win_back(tier=None, score=config.HOT_SCORE),
+                          inbound(plus(T0, days=2), "not_interested", "n2"))
         self.assertEqual(by_score["st"]["state"], "handed_to_human")
+
+    def test_silence_after_win_back_closes_without_email(self):
+        st = self._after_win_back(score=40)
+        st, (eff,) = run(st, ev("timer", st["st"]["next_at"], kind="follow_up"))
+        self.assertEqual(st["st"]["state"], "closed_not_interested")
+        self.assertFalse(kinds(eff, "write"))
+        self.assertTrue(kinds(eff, "suppress"))
+
+    def test_reason_after_win_back_is_answered(self):
+        st, (eff,) = run(self._after_win_back(score=40),
+                         inbound(plus(T0, days=2), "objection", "o1", extracted={"objection_type": "timing"}))
+        self.assertEqual(st["st"]["state"], "conversing")
+        self.assertEqual(kinds(eff, "write")[0]["msg"], "reply")
 
     def test_objection_once_then_human(self):
         st = sent_first(fresh())
