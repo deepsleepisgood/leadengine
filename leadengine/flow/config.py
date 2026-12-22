@@ -99,6 +99,8 @@ URGENT_NOTIFY = _s("URGENT_NOTIFY", "dashboard")                   # dashboard |
 # --- polling ---------------------------------------------------------------------------------------
 POLL_MINUTES = _i("POLL_MINUTES", 5)
 POLL_MINUTES_LIVE = _i("POLL_MINUTES_LIVE", 1)
+# D117: when set (> 0), the engine + Gmail reply check run every POLL_SECONDS instead (floor 5 s). For live demos.
+POLL_SECONDS = _f("POLL_SECONDS", 0)
 
 # --- CRM (section 8) --------------------------------------------------------------------------------
 CRM_PROVIDER = _s("CRM_PROVIDER", "local")                         # local | hubspot | pipedrive (stubs)

@@ -41,6 +41,8 @@ def _flow_engine():
 
 def _poll_minutes(engine) -> float:
     from .flow import config as fcfg
+    if float(getattr(fcfg, "POLL_SECONDS", 0) or 0) > 0:   # D117: seconds-level polling for live demos
+        return max(5.0, float(fcfg.POLL_SECONDS)) / 60
     fn = getattr(engine, "poll_interval_minutes", None)
     if callable(fn):
         try:

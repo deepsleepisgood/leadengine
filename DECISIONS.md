@@ -863,3 +863,10 @@ The reply emails (phases 4–5) already signed with name and title (`writers.def
 **Checked:** Shiva's exact reply replayed on the real model in the sandbox. With 3 PM free, it booked Thursday 3:00 PM IST and the confirmation answers the overview question. With 3 PM taken, it offered 12:30 PM and 5 PM that day or 9:30 PM the evening before, with the note and the answer. Both passed every guardrail and the verifier. Tests: 231 in 11 files pass (three outdated test expectations updated), and 16/16 scripted conversations pass.
 
 **Left as it is:** New Lantern's real calendar event (Thursday 24 December, 4:00 PM IST) and its held confirmation draft are from before these fixes.
+
+## D117 — 10-second reply polling for the live demo (2026-12-23)
+- **What:** new optional setting `POLL_SECONDS` (flow config; floor 5 s). When > 0 the server's engine pass and Gmail reply check run every `POLL_SECONDS` instead of `POLL_MINUTES`/`POLL_MINUTES_LIVE`. Set to 10 in `outreach.env` for the demo.
+- **UI:** the flow panel refreshes every 5 s (was 20 s, skipped while the tab is hidden) and the Progress tab every 10 s (was 60 s).
+- **Checked:** on Railway, gmail_read `last_ok_at` advanced 19:07:16 → :27 → :39 (≈11 s per pass, including the pass itself).
+- **Cost:** one Gmail list call per pass (far inside quota); the model is called only when a new reply arrives. Remove `POLL_SECONDS` after the demo to go back to minute polling.
+- **Also:** New Lantern was reset for a rerun (calendar event, Zoho account/contact/deal and its flow rows deleted).

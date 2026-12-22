@@ -492,7 +492,7 @@
   function start() {
     if (!mount()) return;
     refresh();
-    setInterval(() => refresh(), 20000);
+    setInterval(() => { if (!document.hidden) refresh(); }, 5000);
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
 })();
