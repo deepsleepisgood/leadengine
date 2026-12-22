@@ -33,6 +33,8 @@ class DemoCalendarTests(unittest.TestCase):
             return {"id": "e1", "hangoutLink": "https://meet.google.com/x", "iCalUID": "u1"}
 
         with mock.patch.object(osettings, "DEMO_REDIRECT_TO", "me@example.com"), \
+                mock.patch.object(osettings, "DEMO_SUBJECT_PREFIX", "[Demo] "), \
+                mock.patch.object(osettings, "DEMO_REDIRECT_NOTE", True), \
                 mock.patch("leadengine.flow.calendar.google.GoogleCalendar._request", fake_request):
             r = DemoGoogleCalendar.__new__(DemoGoogleCalendar)
             r.primary = "primary"
@@ -46,3 +48,24 @@ class DemoCalendarTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestDemoCalendarUnlabelled(unittest.TestCase):
+    def test_live_demo_settings_drop_the_tag_and_note(self):
+        sent = {}
+
+        def fake_request(self, method, path, what, **kw):
+            sent.update(kw.get("json") or {})
+            return {"id": "e1", "hangoutLink": "https://meet.google.com/x", "iCalUID": "u1"}
+
+        with mock.patch.object(osettings, "DEMO_REDIRECT_TO", "me@example.com"), \
+                mock.patch.object(osettings, "DEMO_SUBJECT_PREFIX", ""), \
+                mock.patch.object(osettings, "DEMO_REDIRECT_NOTE", False), \
+                mock.patch("leadengine.flow.calendar.google.GoogleCalendar._request", fake_request):
+            r = DemoGoogleCalendar.__new__(DemoGoogleCalendar)
+            r.primary = "primary"
+            r.create_event("2026-12-23T04:30:00Z", "2026-12-23T04:50:00Z", "Sprinto call: Acme",
+                           "quinn@acme.example", "agenda", event_key="k")
+        self.assertEqual(sent["summary"], "Sprinto call: Acme")
+        self.assertEqual(sent["attendees"], [{"email": "me@example.com"}])   # still redirected
+        self.assertNotIn("[DEMO]", sent.get("description", ""))

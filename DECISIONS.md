@@ -891,3 +891,7 @@ NuPlay AI dry run: "what does the demo cover? ... a meeting at 1:00 PM on Friday
 - **What:** `DEMO_REDIRECT_NOTE` (outreach settings, default yes; `no` in `outreach.env`) hides that line. The redirect itself, the "[Demo]" subject prefix and every guardrail are unchanged. Tests that check the note pin it on.
 - **NuPlay reset:** the Friday 25 Dec 1:00 PM IST calendar event, Zoho account/contact/deal and all flow rows deleted. Company and contact kept.
 - **Follow-up:** the "[Demo]" subject prefix is also off for the demo (`DEMO_SUBJECT_PREFIX=` empty in `outreach.env`); the redirect test pins it on.
+
+## D121 — No "[Demo]" on calendar events for the live demo (2026-12-23)
+- The redirecting calendar's title tag now follows `DEMO_SUBJECT_PREFIX` (empty in `outreach.env` = no tag), and the "[DEMO] Booked for … invite goes to … instead" description note follows `DEMO_REDIRECT_NOTE`. The invite still goes only to DEMO_REDIRECT_TO. Tests pin the old labels on, plus one new test for the unlabelled case.
+- Noted, not fixed: `test_calendar_demo.test_switch_off_means_no_real_calendar` already failed before this change.
