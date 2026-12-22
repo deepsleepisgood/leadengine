@@ -887,7 +887,8 @@ def _h_agent_reply(c: _Ctx):
     elif na == "park_with_date":
         until = clock.parse(d.get("park_until")) if d.get("park_until") else None
         if until is None or until <= c.atdt:
-            c.handoff("park without a valid date")
+            # D123: "maybe next quarter" has no date. The reply (which asks when to check back) still goes out and
+            # we wait for their answer, like wait_for_reply; before, the thread stopped for a person.
             return
         st["prev"] = c.cur
         c.go("paused")

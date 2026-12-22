@@ -86,6 +86,13 @@ class TestResolve(Base):
         self.make_flow("fl_A", email="dana@bolt.example", state="closed_not_interested")
         self.assertIsNone(I.resolve(self.msg("g1", frm="dana@bolt.example")))
 
+    def test_reply_to_unknown_thread_is_not_matched_by_sender(self):
+        # D122: the demo inbox replied in another lead's (cleared) thread; it must not land on the one open flow
+        self.make_flow("fl_A", email="me@inbox.example", keys=[("provider_thread", "thr_A")])
+        m = self.msg("g1", frm="me@inbox.example", provider_thread_id="thr_gone", in_reply_to="<gone@mail.gmail.com>",
+                     references=["<gone@mail.gmail.com>"])
+        self.assertIsNone(I.resolve(m))
+
     def test_unknown_sender_none(self):
         self.make_flow("fl_A")
         self.assertIsNone(I.resolve(self.msg("g1", frm="stranger@nowhere.example")))

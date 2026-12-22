@@ -367,7 +367,12 @@ def resolve(msg: InboundMessage) -> str | None:
     sender = (msg.from_addr or "").strip().lower()
     if not sender:
         return None
-    hits = [f["flow_id"] for f in _flow_rows() if _state_name(f["state"]) not in TERMINAL and sender in accepted_senders(f)]
+    if msg.in_reply_to or [r for r in (msg.references or []) if r]:
+        # D122: it answers an email thread we have no record of (another lead's, or one that was cleared). With
+        # the demo redirect every reply comes from the same inbox, so the sender says nothing about which lead
+        # it is: a person decides (unmatched queue) instead of it landing on whichever flow is still open.
+        return None
+    hits =[f["flow_id"] for f in _flow_rows() if _state_name(f["state"]) not in TERMINAL and sender in accepted_senders(f)]
     return hits[0] if len(hits) == 1 else None
 
 

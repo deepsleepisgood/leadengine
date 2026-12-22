@@ -157,8 +157,15 @@ def slot_problems(start, busy: list[dict], *, now: datetime, lead_tz: str | None
     return probs
 
 
+def proposed_hours_ok(start, end, my_tz: str | None = None) -> bool:
+    """D123: a lead-requested time is fine on one of my working days inside PROPOSED_HOURS (my time)."""
+    my = ZoneInfo(my_tz or fconfig.MY_TZ)
+    ls, le = utc(start).astimezone(my), utc(end).astimezone(my)
+    return ls.weekday() in parse_windows() and _in_ranges(ls, le, [parse_range(fconfig.PROPOSED_HOURS)])
+
+
 def proposed_problems(start, busy: list[dict], *, now: datetime, my_tz: str | None = None,
-                      call_minutes: int | None = None, exclude_ids=()) -> list[str]:
+                      call_minutes: int | None = None, exclude_ids=(), min_notice_min: int | None = None) -> list[str]:
     """D118: rules for a time the lead proposed. Only: my calendar is free (PROPOSED_BUFFER_MIN either side),
     not in the past / too soon, a working day of mine (not a holiday), inside PROPOSED_HOURS my time.
     The lunch gaps in MY_CALL_WINDOWS, the lead's hours, notice days and :00/:30 starts do not apply."""
@@ -169,12 +176,11 @@ def proposed_problems(start, busy: list[dict], *, now: datetime, my_tz: str | No
     probs: list[str] = []
     if _overlaps(busy, s - pad, e + pad, exclude_ids):
         probs.append("buffer")
-    if s < now + timedelta(minutes=fconfig.PROPOSED_MIN_NOTICE_MIN):
+    notice = fconfig.PROPOSED_MIN_NOTICE_MIN if min_notice_min is None else min_notice_min
+    if s < now + timedelta(minutes=notice):
         probs.append("past")
-    ls, le = s.astimezone(my), e.astimezone(my)
-    if ls.weekday() not in parse_windows():
-        probs.append("my_window")
-    elif not _in_ranges(ls, le, [parse_range(fconfig.PROPOSED_HOURS)]):
+    ls = s.astimezone(my)
+    if not proposed_hours_ok(s, e, my_tz):
         probs.append("my_window")
     if ls.date() in _holidays(fconfig.MY_HOLIDAYS):
         probs.append("my_holiday")
@@ -400,10 +406,30 @@ def _compare(kind: str, expected: list[str], found: list[str]) -> list[str]:
     return probs
 
 
+_MEET_WORD = re.compile(r"\b(?:talk|speak|chat|call|meet|meeting|catch up|connect|free|available|works?|slot|book)\b", re.I)
+_REL_WORD = re.compile(r"\b(?:[Tt]oday|[Tt]onight|[Tt]omorrow|[Yy]esterday|[Nn]ext week|[Tt]his week)\b")
+
+
+def _drop_loose_relative(text: str) -> str:
+    """D123: "how you collect evidence today" is not a date. A relative day word counts only in a sentence that
+    also states a time (where it could really mis-state a slot: "today at 4 pm"); elsewhere it is ignored."""
+    out = []
+    for sent in re.split(r"(?<=[.!?\n])", text or ""):
+        if any(m.group("ampm") or m.group("h24") for m in _TOKEN.finditer(sent)):
+            out.append(sent)
+            continue
+
+        def keep(m):   # "Talk tomorrow!" proposes a meeting day: keep it so it is checked
+            near = sent[max(0, m.start() - 40):m.end() + 40]
+            return m.group(0) if _MEET_WORD.search(near) else " "
+        out.append(_REL_WORD.sub(keep, sent))
+    return "".join(out)
+
+
 def check_times_in_text(text: str, offered: list[dict], lead_tz: str | None = None,
                         my_tz: str | None = None) -> list[str]:
     """Every date and time in `text` must be exactly the rendered offered set, same order, none missing.
     Returns the problems ([] = pass); any problem holds the email for a person."""
     exp_t, exp_d = extract_times(render(offered, lead_tz, my_tz))
-    got_t, got_d = extract_times(text)
+    got_t, got_d = extract_times(_drop_loose_relative(text))
     return _compare("time", exp_t, got_t) + _compare("date", exp_d, got_d)

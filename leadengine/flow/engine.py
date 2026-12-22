@@ -361,6 +361,15 @@ def _process_inbound(p: _Pass, mid: int, fid: str) -> None:
                     cls = {**cls, "intent": "confirm_slot", "confidence": pre.get("confidence")}
                 else:
                     pre = None
+        if cls.get("intent") == "unclear" and cur not in SLOT_WAIT and not cls.get("stop_rule") \
+                and not (st.get("book") or {}).get("start") and _HAS_TIME.search(text) \
+                and not [f for f in flags if f not in classifier.SAFE_FLAGS]:
+            # D123: "Could we schedule our meeting for Friday at 1:00 PM instead?" scored `unclear` (nothing to be
+            # "instead" of) and went to a person. A reply that names a time to meet is interest: let the
+            # dedicated time reader decide; the slot step then books it or offers the closest free times.
+            if classifier.asked_time(text, _thread(fid)[-5:], lead_tz=(st.get("who") or {}).get("tz"), flow_id=fid):
+                ev["data"].update(intent="interested", summary=cls.get("summary") or "Proposes a time to meet.")
+                cls = {**cls, "intent": "interested"}
         kind = S.event_kind(st, ev)
         new, effects = flowstore.step(fid, ev)
         with db.connect() as c:

@@ -220,7 +220,8 @@ def _short_push_checks(busy, new_s: datetime, new_e: datetime, now: datetime, le
         "not_past": new_s >= now + timedelta(minutes=NOT_PAST_MIN),
         "no_collision": not any(utc(x["start"]) < new_e and utc(x["end"]) > new_s for x in busy),
         "after_gap": not any(utc(x["start"]) < new_e + gap and utc(x["end"]) > new_e for x in busy),
-        "my_window": S._in_ranges(ls, le, S.parse_windows().get(ls.weekday(), [])),
+        # D123: the lead asked for this change: the calendar and sane hours decide, not my offer windows' gaps
+        "my_window": S.proposed_hours_ok(new_s, new_e),
     }
     if lead_tz:
         lz = ZoneInfo(lead_tz)
@@ -397,9 +398,10 @@ def handle(flow_id: str, classified: dict, sender: str, state: dict | None = Non
             if not (checks["no_collision"] and checks["after_gap"]):
                 return "countered", busy
             return "accepted", busy
-        probs = S.slot_problems(new_s, busy, now=now, lead_tz=lead_tz, check_notice=False,
-                                check_lead_hours=not stated, min_lead_minutes=NOT_PAST_MIN, exclude_ids=exclude,
-                                check_half_hour=False)
+        # D123: a time the lead asked for: my calendar free + my working hours (PROPOSED_HOURS); the offer
+        # windows' gaps and the 1-hour buffer only shape times WE offer
+        probs = S.proposed_problems(new_s, busy, now=now, exclude_ids=exclude, min_notice_min=NOT_PAST_MIN,
+                                    call_minutes=int(duration.total_seconds() // 60))
         ahead = S.add_business_days(now.astimezone(my).date(), fconfig.MAX_AHEAD_BUSINESS_DAYS)
         if new_s.astimezone(my).date() > ahead:
             probs.append("max_ahead")
