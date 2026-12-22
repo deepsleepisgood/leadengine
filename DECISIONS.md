@@ -842,3 +842,24 @@ The reply emails (phases 4–5) already signed with name and title (`writers.def
 - **Guardrail fix found by the test subset:** the D113 money rule let "$20 a month" through when the evidence said "$20M". The number and its unit must now both match.
 - **Test subset run:** redirect, senders, validators, writers, outreach, dataset and flow_api. All 113 tests pass. The other 20 test files were not run.
 - **Not committed;** the deploy was uploaded from the working folder with `railway up`.
+
+## D116: Dry-run fixes: fast dashboard, replies that read the lead, safe Regenerate and Book
+
+**What went wrong in the New Lantern dry run (from the server's logs and Neon):**
+- **Slow.** Railway ran the server in US West and Neon is in Singapore, so every query crossed the Pacific. Pages took 4–19 s, a send 22 s, and a booking 134 s.
+- **The time the lead asked for was ignored.** For "Would Thursday at 3:00 PM work?" the slot-reply prompt (built for picking offered slots) returned confidence 0.6, under the 0.7 cut-off, so a generic three-slot offer went out.
+- **The question was dropped.** The reply writer answered "what will the demo cover?", but the reply was replaced by the slot email, and that answer was lost. The verifier then rightly held the slot email.
+- **Regenerate** replayed the cached text, so the same draft was held again.
+- **The 4:00 PM booking did not come from Regenerate.** Railway's request log shows "Book this time" was posted at 18:34:01, 48 s before Regenerate. The panel's box was pre-filled with "tomorrow 4 PM" and booked with no confirmation.
+
+**Fixes:**
+- **Region.** The service now runs in Railway's Singapore region (`sin`, set on the service; `railway.json` is not linked to it). Pages take 0.3–0.7 s.
+- **Asked time.** A new small prompt, `asked_time.md`, plus `classifier.asked_time`, reads "proposes one specific time?" from the reply (0.5 confidence is enough; the confirmation spells the time out in IST). Free: booked, then a confirmation. Taken: a code-written note ("Thursday 7 January, 3:00 pm IST is taken on my side, so here are the closest times I have") above the 3 nearest free times. The slot-reply prompt (now version 5) also treats a proposed time as a proposal when nothing was offered yet.
+- **Answer carried over.** The conversation prompt (now 1.1) returns `answer` when it moves to booking. It is saved before booking starts and tied to the lead's latest reply. Code inserts it into the slot offer or confirmation as `{{ANSWER}}`, after it passes its own checks (forbidden content, grounding, no times). The second-model verifier sees it. The slot-offer prompt (now 1.2) skips its own call description when code adds the answer.
+- **Regenerate** sends the hold reason as `<reviewer_feedback>` (shared prompt 1.1), so the prompt changes and no cached answer is replayed.
+- **Book this time** has no pre-filled time and asks you to confirm the exact time first.
+- **What the call covers** (`knowledge/sprinto.md`) was empty ("Arnav to fill in"), so the writer had to hand off. It is filled in from the already-approved facts and marked as added 2026-12-23. `CALL_MINUTES=15` in outreach.env matches the 15-minute call every first email offers.
+
+**Checked:** Shiva's exact reply replayed on the real model in the sandbox. With 3 PM free, it booked Thursday 3:00 PM IST and the confirmation answers the overview question. With 3 PM taken, it offered 12:30 PM and 5 PM that day or 9:30 PM the evening before, with the note and the answer. Both passed every guardrail and the verifier. Tests: 231 in 11 files pass (three outdated test expectations updated), and 16/16 scripted conversations pass.
+
+**Left as it is:** New Lantern's real calendar event (Thursday 24 December, 4:00 PM IST) and its held confirmation draft are from before these fixes.

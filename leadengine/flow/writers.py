@@ -160,7 +160,8 @@ def _blocks_for(kind: str, ctx: dict) -> dict:
     elif kind == "slot_offer":
         b = {"thread": _thread_block(ctx.get("thread")), "slot_count": ctx.get("slot_count", config.SLOTS_OFFERED),
              "lead_timezone_known": str(bool(ctx.get("lead_timezone_known"))).lower(),
-             "product_facts": ctx.get("product_facts")}
+             "product_facts": ctx.get("product_facts"),
+             "answer_given": "true" if ctx.get("answer_given") else "false"}
     elif kind == "slot_nudge":
         b = {"thread": _thread_block(ctx.get("thread")), "slot_count": ctx.get("slot_count", config.SLOTS_OFFERED)}
     elif kind == "booked_change":
@@ -174,10 +175,13 @@ def _blocks_for(kind: str, ctx: dict) -> dict:
              "handoff_reason": ctx.get("handoff_reason") or "other"}
     if kind in ("follow_up", "conversation") and style_txt:
         b["style_examples"] = style_txt
+    if ctx.get("reviewer_feedback"):                # D116: Regenerate = fix what the reviewer flagged
+        b["reviewer_feedback"] = ctx["reviewer_feedback"]
+        b["attempt"] = ctx.get("attempt") or 2
     return b
 
 
-TRUSTED_BLOCKS = {"product_facts", "role_playbook", "slot_count", "lead_timezone_known", "outcome",
+TRUSTED_BLOCKS = {"answer_given", "attempt", "product_facts", "role_playbook", "slot_count", "lead_timezone_known", "outcome",
                   "lead_first_name_known", "thread_tone", "turn_number", "days_since_last_send", "classification",
                   "handoff_reason"}
 

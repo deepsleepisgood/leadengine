@@ -18,10 +18,11 @@
 - No named integration (no specific vendor or tool) is approved yet. If a lead asks about a specific tool: hand to a person.
 
 ## What the call covers
-Not supplied yet (Arnav to fill in). Until then the agent says only that it is a short call about their
-compliance work and does not describe an agenda.
-- The call to action in outreach.env offers a 15-minute video call (demo page: https://sprinto.com/get-a-demo/).
-- The phase 4-5 flow books calls of CALL_MINUTES (default 20) minutes. Arnav to confirm which length is right.
+> Added 2026-12-23 for the demo, built only from the approved facts above. Change it if it is wrong.
+- The call is a 15-minute video call.
+- On the call we look at which frameworks they need (for example SOC 2, ISO 27001 or HIPAA) and how they currently collect compliance evidence.
+- Then we show how Sprinto automates evidence collection through its 300+ integrations across cloud, identity, HR and SaaS tools, and how that removes manual compliance work.
+- The call to action in outreach.env offers this 15-minute video call (demo page: https://sprinto.com/get-a-demo).
 
 ## Pricing
 Not shareable: hand to a person. Never state, estimate or compare prices, discounts or contract terms.

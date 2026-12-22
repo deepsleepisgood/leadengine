@@ -203,9 +203,8 @@ class WriterTests(unittest.TestCase):
             writers.write("poem", make_ctx())
 
     def test_llm_exception_is_no_answer(self):
-        fake = mock.Mock()
-        fake.llm_json.side_effect = RuntimeError("boom")
-        with mock.patch.dict("sys.modules", {"leadengine.flow.resilience": fake}):
+        from leadengine.flow import resilience
+        with mock.patch.object(resilience, "llm_json", side_effect=RuntimeError("boom")):
             self.assertIsNone(writers._llm("follow_up", "1", "p"))
 
 

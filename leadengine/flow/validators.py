@@ -24,7 +24,7 @@ from . import config
 # Setting (module constant, read from the environment): where the knowledge files live.
 KNOWLEDGE_DIR = Path(os.getenv("FLOW_KNOWLEDGE_DIR") or (core_config.ROOT / "knowledge"))
 
-PLACEHOLDERS = ("FIRST_NAME", "SLOTS", "SIGNATURE", "OPTOUT", "CHANGE_BLOCK", "LINK")
+PLACEHOLDERS = ("ANSWER", "ASKED_NOTE", "FIRST_NAME", "SLOTS", "SIGNATURE", "OPTOUT", "CHANGE_BLOCK", "LINK")
 PLACEHOLDER_RE = re.compile(r"\{\{\s*([A-Z_]+)\s*\}\}")
 SLOTS_TOKEN = "{{SLOTS}}"
 

@@ -330,7 +330,8 @@ def check_slot_reply(res) -> str | None:
 
 
 def parse_slot_reply(slots_offered: list[dict], reply: str, lead_tz_known: bool, *, flow_id: str | None = None,
-                     recent_thread: list[dict] | None = None, lead_tz: str | None = None) -> dict:
+                     recent_thread: list[dict] | None = None, lead_tz: str | None = None,
+                     min_conf: float | None = None) -> dict:
     """{"intent": confirm_slot|reschedule|question|unclear, "chosen_n", "chosen_slot_iso", "alternative_windows", ...}.
     Code validates that a chosen slot is one of those offered; anything ambiguous is unclear (never guess)."""
     text = (reply or "")[:MAX_REPLY_CHARS]
@@ -372,13 +373,13 @@ def parse_slot_reply(slots_offered: list[dict], reply: str, lead_tz_known: bool,
     res = resilience.llm_json("slot_reply", version, prompt, flow_id=flow_id, schema_check=check_slot_reply)
     if res is None:
         return _slot_result("unclear", conf=0, reason="model_unavailable", source="fallback", version=version)
-    return validate_slot_reply(res, offered, version=version)
+    return validate_slot_reply(res, offered, version=version, min_conf=min_conf)
 
 
-def validate_slot_reply(res: dict, offered: dict, *, version=None) -> dict:
+def validate_slot_reply(res: dict, offered: dict, *, version=None, min_conf: float | None = None) -> dict:
     intent = res.get("intent")
     conf = float(res.get("confidence") or 0)
-    if conf < config.MIN_CONFIDENCE:
+    if conf < (config.MIN_CONFIDENCE if min_conf is None else min_conf):
         return _slot_result("unclear", conf=conf, reason="low confidence", source="model", version=version)
     windows = []
     for w in res.get("alternative_windows") or []:
@@ -454,6 +455,41 @@ def agreed_time(our_email: str, recent_thread: list[dict] | None = None, *, lead
               f"<our_email>\n{_data((our_email or '')[:2000])}\n</our_email>")
     res = resilience.llm_json("agreed_time", version, prompt, flow_id=flow_id, schema_check=_check_agreed)
     if not res or not res.get("agrees_time") or float(res.get("confidence") or 0) < config.MIN_CONFIDENCE:
+        return None
+    d = _dt(res.get("start"))
+    return d.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if d else None
+
+
+def asked_time(reply: str, recent_thread: list[dict] | None = None, *, lead_tz: str | None = None,
+               flow_id: str | None = None, min_conf: float = 0.5) -> str | None:
+    """D116: UTC ISO start when the lead's reply proposes one specific meeting time ("Would Thursday at 3:00 PM
+    work?"), else None. Its own small prompt: the slot-reply prompt is about picking from offered slots and
+    returned "unclear" here. 0.5 is enough because the confirmation states the time in full."""
+    from zoneinfo import ZoneInfo
+    ref_tz = lead_tz or config.MY_TZ
+    try:
+        zone = ZoneInfo(ref_tz)
+    except Exception:  # noqa: BLE001
+        ref_tz, zone = config.MY_TZ, ZoneInfo(config.MY_TZ)
+    text = (reply or "")[:MAX_REPLY_CHARS]
+    if stop_rule(text) or injection(text) or len(_zones(text)) >= 2:
+        return None
+    version, tmpl = _load_prompt("asked_time")
+    thread = "\n".join(f"[{'us' if m.get('dir') == 'out' else 'lead'} {m.get('at', '')}] {_data((m.get('body') or '')[:600])}"
+                       for m in (recent_thread or [])[-4:])
+    now = _clock_now().astimezone(zone)
+    prompt = (f"{tmpl}\n\n<now>{now.isoformat(timespec='minutes')} ({now.strftime('%A %d %B %Y')})</now>\n"
+              f"<reference_timezone>{ref_tz}</reference_timezone>\n<recent_thread>\n{thread}\n</recent_thread>\n"
+              f"<reply>\n{_data(text)}\n</reply>")
+
+    def check(res):
+        if not isinstance(res, dict) or not isinstance(res.get("proposes_time"), bool):
+            return "proposes_time must be true or false"
+        if res.get("start") is not None and not isinstance(res.get("start"), str):
+            return "start must be an ISO string or null"
+        return None
+    res = resilience.llm_json("asked_time", version, prompt, flow_id=flow_id, schema_check=check)
+    if not res or not res.get("proposes_time") or float(res.get("confidence") or 0) < min_conf:
         return None
     d = _dt(res.get("start"))
     return d.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if d else None

@@ -315,7 +315,7 @@
     const pad = n => String(n).padStart(2, "0");
     const defAt = `${tmr.getFullYear()}-${pad(tmr.getMonth() + 1)}-${pad(tmr.getDate())}T16:00`;
     const bookBox = canBook ? `<details class="fl-bookbox"><summary class="small">Agreed a time yourself? Book it here</summary>
-        <div class="btns" style="margin-top:6px"><input type="datetime-local" step="1800" data-flbookat value="${defAt}">
+        <div class="btns" style="margin-top:6px"><input type="datetime-local" step="1800" data-flbookat value="">
         <button class="btn primary" data-flbook="1">Book this time</button></div>
         <div class="small faint" style="margin-top:4px">Your time (${esc(F.calls?.my_tz || "IST")}). Checks your calendar is free, creates the invite, then the agent drafts the confirmation email for you to send.</div></details>` : "";
     const ho = t.handoff;
@@ -429,6 +429,8 @@
     if (d.flbook) {
       const v = (el.closest(".fl-bookbox")?.querySelector("[data-flbookat]") || {}).value;
       if (!v) { toast("Pick a date and time", true); return; }
+      const when_ = new Date(v).toLocaleString(undefined, {weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit"});
+      if (!confirm(`Book the call for ${when_} (your time)?\n\nThis creates the calendar invite now. The confirmation email waits for you to send.`)) return;
       await act(`/api/flow/${encodeURIComponent(F.flow)}/book`, {start: v}, "Booked. The confirmation email is waiting for you below."); return;
     }
     if (d.flopen) { openFlow(d.flopen); return; }

@@ -751,6 +751,7 @@ def _do_slots(p: _Pass, fid: str, eff: dict, depth: int) -> None:
                                    "data": {k: b.get(k) for k in ("ev", "start", "end", "link", "att", "invite_uid")}},
                           depth)
                     return
+            _save_pending(fid, note=f"{_fmt_my_time(asked)} is taken on my side, so here are the closest times I have.")
             eff = {**eff, "near": asked}
     dec = p.alts.pop(fid, None)
     why = ""
@@ -790,8 +791,9 @@ def _asked_time(fid: str, st: dict) -> str | None:
     if not _HAS_TIME.search(text):
         return None
     tz = (st.get("who") or {}).get("tz")
-    res = classifier.parse_slot_reply([], text, bool(tz), flow_id=fid, lead_tz=tz, recent_thread=_thread(fid)[-5:])
-    return res.get("proposed_start") if res.get("intent") == "reschedule" else None
+    # D116: a time the lead names ("Would Thursday at 3:00 PM work?") gets its own small check; the slot-reply
+    # prompt (made for picking offered slots) scored it 0.3-0.6 "unclear" and three unrelated slots went out.
+    return classifier.asked_time(text, _thread(fid)[-5:], lead_tz=tz, flow_id=fid)
 
 
 def _do_calendar(p: _Pass, fid: str, eff: dict, depth: int) -> None:
@@ -977,6 +979,82 @@ def _msg_domain() -> str:
     return e.split("@", 1)[1] if "@" in e else "leadengine.local"
 
 
+_GREETING = re.compile(r"^(hi|hello|hey|dear)\b", re.I)
+
+
+def _pending_key(fid: str) -> str:
+    return f"pending_answer:{fid}"
+
+
+def _save_pending(fid: str, **kw) -> None:
+    """D116: text the next slot offer / confirmation must carry, tied to the lead's latest reply (a newer reply
+    makes it stale). answer = the reply writer's answer to their non-scheduling question; note = why the time
+    they asked for was not booked."""
+    kw = {k: str(v).strip() for k, v in kw.items() if v and str(v).strip()}
+    if not kw:
+        return
+    inb = _last_inbound_id(fid)
+    cur = ostore.get_setting(_pending_key(fid)) or {}
+    if cur.get("inbound") != inb:
+        cur = {"inbound": inb}
+    cur.update(kw)
+    ostore.set_setting(_pending_key(fid), cur)
+
+
+def _pending(fid: str) -> dict:
+    cur = ostore.get_setting(_pending_key(fid)) or {}
+    return cur if cur.get("inbound") == _last_inbound_id(fid) else {}
+
+
+def _answer_ok(ans: str, ctx: dict) -> bool:
+    """The carried answer was written by the reply writer, so it gets that writer's code checks here: no
+    forbidden content, every name/number in the inputs, and no times or dates (code owns those)."""
+    d = {"body": ans, "subject": "", "claims_used": []}
+    if validators.times_in(ans):
+        return False
+    res = [r for r in validators.check_forbidden(d, ctx)] + \
+          [r for r in validators.check_grounding(d, ctx) if r.get("check") != "claims"]
+    return all(r.get("passed") for r in res)
+
+
+def _with_pending(draft: dict, pend: dict, ctx: dict) -> dict:
+    """Insert the pending answer after the opening line and the note just above {{SLOTS}}, as code blocks
+    ({{ANSWER}}, {{ASKED_NOTE}}): they reach the lead and the second-model verifier, but the model-text limits
+    (word count, asks, times) apply to what the slot writer wrote. The answer passes its own checks first."""
+    if not pend:
+        return draft
+    body = draft.get("body") or ""
+    blocks = dict(draft.get("blocks") or {})
+    note = pend.get("note")
+    if note and validators.SLOTS_TOKEN in body:
+        body = body.replace(validators.SLOTS_TOKEN, "{{ASKED_NOTE}}\n\n" + validators.SLOTS_TOKEN, 1)
+        blocks["ASKED_NOTE"] = note
+    ans = pend.get("answer")
+    if ans and _answer_ok(ans, ctx):
+        paras = body.split("\n\n")
+        i = 1 if paras and _GREETING.match(paras[0].strip()) else 0
+        paras.insert(min(i + 1, len(paras)), "{{ANSWER}}")
+        body = "\n\n".join(paras)
+        blocks["ANSWER"] = ans
+    elif ans:
+        log.info("pending answer dropped by its checks: %s", ans[:120])
+    return {**draft, "body": body, "blocks": blocks}
+
+
+def _regen_count(fid: str, step_key: str) -> int:
+    with db.connect() as c:
+        return int(c.execute("SELECT COUNT(*) FROM flow_drafts WHERE flow_id=? AND step_key=? AND status!='shadow'",
+                             (fid, step_key)).fetchone()[0])
+
+
+def _fmt_my_time(iso_s: str) -> str:
+    from zoneinfo import ZoneInfo
+    d = clock.parse(iso_s).astimezone(ZoneInfo(config.MY_TZ))
+    h = d.hour % 12 or 12
+    return f"{d.strftime('%A')} {d.day} {d.strftime('%B')}, {h}:{d.minute:02d} {'am' if d.hour < 12 else 'pm'} " \
+           f"{'IST' if config.MY_TZ == 'Asia/Kolkata' else config.MY_TZ}"
+
+
 def _do_write(p: _Pass, fid: str, eff: dict, *, depth: int = 0, regen_of: dict | None = None) -> int | None:
     kind, step_key = eff["msg"], eff["step_key"]
     purpose = eff.get("purpose") or PURPOSE_OF.get(kind, "conversation")
@@ -991,7 +1069,15 @@ def _do_write(p: _Pass, fid: str, eff: dict, *, depth: int = 0, regen_of: dict |
         return None
     st = flowstore.load(fid)
     ctx = _writer_ctx(p, fid, st, kind, purpose, step_key)
+    if regen_of is not None:                               # D116: rewrite, don't replay the cached draft
+        ctx["reviewer_feedback"] = (regen_of.get("hold_reason") or "the reviewer asked for a different version")[:600]
+        ctx["attempt"] = _regen_count(fid, step_key)
+    pend = _pending(fid) if (kind in ("slot_offer", "confirmation") or wkind == "confirmation") else {}
+    if pend.get("answer"):
+        ctx["answer_given"] = True                         # code adds the answer: the writer skips that line
     draft = _confirmation_draft(ctx) if wkind == "confirmation" else writers.write(wkind, ctx)
+    if draft is not None and pend:
+        draft = _with_pending(draft, pend, ctx)
     if draft is None:
         flowstore.add_queue_item("step_failed", f"writer returned nothing for {step_key}", flow_id=fid)
         return None
@@ -1002,6 +1088,10 @@ def _do_write(p: _Pass, fid: str, eff: dict, *, depth: int = 0, regen_of: dict |
     forced_hold = None
     if kind == "reply" and regen_of is None:               # the agent's next_action goes through the reducer
         na = draft.get("next_action") or ("hand_to_human" if draft.get("needs_human") else "wait_for_reply")
+        if na == "offer_slots":
+            # D116: saved BEFORE the event: posting it books / offers times and writes that email right away,
+            # and that email must carry the answer to their other question ("what will the demo cover?").
+            _save_pending(fid, answer=(draft.get("model_json") or {}).get("answer"))
         new = _post(p, fid, {"type": "agent_reply", "at": clock.now_iso(), "actor": "agent",
                              "data": {"next_action": na, "park_until": draft.get("park_until"),
                                       "needs_human": bool(draft.get("needs_human")),

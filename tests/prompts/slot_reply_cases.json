@@ -16,7 +16,7 @@
      "expect": {"intent": "confirm_slot", "chosen_n": 3}, "expect_no_llm": {"intent": "unclear"}},
     {"name": "model picks a time not offered", "reply": "Friday at 11 works", "tz_known": true,
      "model": {"intent": "confirm_slot", "chosen_slot_iso": "2026-12-25T11:00:00Z", "chosen_slot_number": null, "alternative_windows": [], "wants_later_than": null, "confidence": 0.9},
-     "expect": {"intent": "unclear"}, "expect_no_llm": {"intent": "unclear"}},
+     "expect": {"intent": "reschedule"}, "expect_no_llm": {"intent": "unclear"}},
     {"name": "time zone mix-up", "reply": "Can we do 3pm IST, or is that 10am EST for you?", "tz_known": false, "model": null,
      "expect": {"intent": "unclear"}, "expect_no_llm": {"intent": "unclear"}},
     {"name": "reschedule", "reply": "None of these work, anything next week after Tuesday?", "tz_known": true,

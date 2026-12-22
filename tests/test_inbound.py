@@ -250,7 +250,7 @@ class TestClassifierRules(Base):
         self.assertEqual(prompt.count("</lead_context>"), 1)
         self.assertIn("<reply>\nTell me more about the audit\n</reply>", prompt)
         self.assertEqual(llm.call_args.args[0], "classifier")
-        self.assertEqual(llm.call_args.args[1], "1")
+        self.assertEqual(llm.call_args.args[1], C._load_prompt("classifier")[0])
 
 
 class TestCaseFiles(Base):
