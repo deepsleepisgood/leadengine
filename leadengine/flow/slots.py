@@ -157,6 +157,30 @@ def slot_problems(start, busy: list[dict], *, now: datetime, lead_tz: str | None
     return probs
 
 
+def proposed_problems(start, busy: list[dict], *, now: datetime, my_tz: str | None = None,
+                      call_minutes: int | None = None, exclude_ids=()) -> list[str]:
+    """D118: rules for a time the lead proposed. Only: my calendar is free (PROPOSED_BUFFER_MIN either side),
+    not in the past / too soon, a working day of mine (not a holiday), inside PROPOSED_HOURS my time.
+    The lunch gaps in MY_CALL_WINDOWS, the lead's hours, notice days and :00/:30 starts do not apply."""
+    my = ZoneInfo(my_tz or fconfig.MY_TZ)
+    s = utc(start)
+    e = s + timedelta(minutes=call_minutes or fconfig.CALL_MINUTES)
+    pad = timedelta(minutes=max(0, fconfig.PROPOSED_BUFFER_MIN))
+    probs: list[str] = []
+    if _overlaps(busy, s - pad, e + pad, exclude_ids):
+        probs.append("buffer")
+    if s < now + timedelta(minutes=fconfig.PROPOSED_MIN_NOTICE_MIN):
+        probs.append("past")
+    ls, le = s.astimezone(my), e.astimezone(my)
+    if ls.weekday() not in parse_windows():
+        probs.append("my_window")
+    elif not _in_ranges(ls, le, [parse_range(fconfig.PROPOSED_HOURS)]):
+        probs.append("my_window")
+    if ls.date() in _holidays(fconfig.MY_HOLIDAYS):
+        probs.append("my_holiday")
+    return probs
+
+
 def is_valid(start, busy, **kw) -> bool:
     return not slot_problems(start, busy, **kw)
 

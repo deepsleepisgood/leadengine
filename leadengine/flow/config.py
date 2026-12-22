@@ -79,6 +79,11 @@ BUFFER_AFTER_MIN = _i("BUFFER_AFTER_MIN", 60)
 MY_CALL_WINDOWS = _s("MY_CALL_WINDOWS", "Mon-Fri 10:00-13:00,15:00-19:00")
 LEAD_REASONABLE_HOURS = _s("LEAD_REASONABLE_HOURS", "09:00-18:30")
 MIN_NOTICE_HOURS = _i("MIN_NOTICE_HOURS", 24)
+# D118: a time the LEAD proposes is booked when the calendar is free and it falls inside these hours (my time,
+# on my working days). MY_CALL_WINDOWS gaps (e.g. lunch) and the 1-hour buffer only shape the times WE offer.
+PROPOSED_HOURS = _s("PROPOSED_HOURS", "09:00-22:00")
+PROPOSED_BUFFER_MIN = _i("PROPOSED_BUFFER_MIN", 0)      # free minutes needed either side of a lead-proposed time
+PROPOSED_MIN_NOTICE_MIN = _i("PROPOSED_MIN_NOTICE_MIN", 60)
 MAX_AHEAD_BUSINESS_DAYS = _i("MAX_AHEAD_BUSINESS_DAYS", 10)
 SLOTS_OFFERED = _i("SLOTS_OFFERED", 3)
 MAX_SLOTS_PER_DAY = _i("MAX_SLOTS_PER_DAY", 2)

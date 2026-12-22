@@ -27,7 +27,8 @@ class Base(unittest.TestCase):
         config.DB_PATH = Path(self.tmp.name) / "t.db"
         config.LLM_API_KEY = ""            # template drafter: deterministic
         self._saved = {k: getattr(settings, k) for k in ("DAILY_SEND_CAP", "AUTO_REVIEW_EVERY", "READY_MIN_SENT",
-                                                         "DEMO_REDIRECT_TO")}
+                                                         "DEMO_REDIRECT_TO", "SEND_NOW")}
+        settings.SEND_NOW = False          # outreach.env may turn it on for a demo; tests check the normal rules
         settings.DEMO_REDIRECT_TO = ""     # tests choose the redirect themselves (outreach.env may set one)
         settings.AUTO_REVIEW_EVERY = 0     # no review sampling unless a test wants it
         db.init()

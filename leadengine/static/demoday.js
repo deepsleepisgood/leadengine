@@ -108,7 +108,7 @@
               await call(`/api/flow/review/${it.id}/approve`, json("POST", {override: true}));
             else throw e;
           }
-          st.msg = {ok: true, text: `Approved. The reply to ${it.company} is queued and goes out within a minute.`};
+          st.msg = {ok: true, text: `Approved. The reply to ${it.company} is on its way (it sends in a few seconds).`};
         } else {
           if (st.editing) await call(`/api/drafts/${it.id}`, json("PUT", {subject: subj, body}));
           // after an edit the draft gets a new id (a new human version): send the current one

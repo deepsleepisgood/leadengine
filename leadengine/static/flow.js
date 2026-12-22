@@ -450,7 +450,7 @@
                || card && card.querySelector("[data-flsubj]").value !== card.querySelector("[data-flsubj]").defaultValue) {
         if (!await act(`/api/flow/review/${d.flapprove}`, {subject: card.querySelector("[data-flsubj]").value, body: card.querySelector("[data-flbody]").value}, null, "PUT")) return;
       }
-      await act(`/api/flow/review/${d.flapprove}/approve`, {override}, "Approved: it goes out within a minute"); return;
+      await act(`/api/flow/review/${d.flapprove}/approve`, {override}, "Approved: sending now"); return;
     }
     if (d.fledit) { await act(`/api/flow/review/${d.fledit}`, {subject: card.querySelector("[data-flsubj]").value, body: card.querySelector("[data-flbody]").value}, "Saved", "PUT"); return; }
     if (d.flregen) { el.disabled = true; el.textContent = "Regenerating…"; await act(`/api/flow/review/${d.flregen}/regenerate`, {}, "New draft ready"); return; }

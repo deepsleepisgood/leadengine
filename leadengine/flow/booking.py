@@ -254,7 +254,8 @@ def _within(busy, now, lead_tz, lead_holidays, windows, later) -> list[dict] | N
     return got
 
 
-def add_exact(flow_id: str, start, *, provider=None, lead_tz: str | None = None, ignore_rules: bool = False) -> dict:
+def add_exact(flow_id: str, start, *, provider=None, lead_tz: str | None = None, ignore_rules: bool = False,
+              proposed: bool = False) -> dict:
     """Make one specific time bookable: the lead named it ("4pm instead of 3pm"), or a person typed it in the
     dashboard. Re-reads the calendar first. Adds it to the open offer (or opens a one-slot offer) and returns
     {"status": "ok", "n", "start", "end"} | {"status": "busy", "problems"} | {"status": "error", "reason"}.
@@ -266,7 +267,7 @@ def add_exact(flow_id: str, start, *, provider=None, lead_tz: str | None = None,
         return {"status": "error", "reason": "not a valid time"}
     e = s + timedelta(minutes=fconfig.CALL_MINUTES)
     try:
-        problems = recheck(flow_id, s, provider=provider, lead_tz=lead_tz)
+        problems = recheck(flow_id, s, provider=provider, lead_tz=lead_tz, proposed=proposed)
     except Exception as ex:  # noqa: BLE001 - fail closed
         return {"status": "error", "reason": _fail_reason(ex)}
     if ignore_rules:
@@ -284,13 +285,15 @@ def add_exact(flow_id: str, start, *, provider=None, lead_tz: str | None = None,
             same = next((x for x in off["slots"] if x["start"] == s_iso), None)
             n = int(same["n"]) if same else max([int(x["n"]) for x in off["slots"]] + [0]) + 1
             if not same:
-                slots = off["slots"] + [{"n": n, "start": s_iso, "end": e_iso, "hold_id": None}]
+                slots = off["slots"] + [{"n": n, "start": s_iso, "end": e_iso, "hold_id": None,
+                                         **({"proposed": True} if proposed else {})}]
                 c.execute("UPDATE slot_offers SET slots_json=? WHERE id=?", (json.dumps(slots), off["id"]))
         else:
             n = 1
             c.execute("INSERT INTO slot_offers(flow_id, slots_json, lead_tz, lead_tz_src, expires_at, status, created_at) "
                       "VALUES (?,?,?,?,?,'open',?)",
-                      (flow_id, json.dumps([{"n": 1, "start": s_iso, "end": e_iso, "hold_id": None}]), lead_tz, None,
+                      (flow_id, json.dumps([{"n": 1, "start": s_iso, "end": e_iso, "hold_id": None,
+                                   **({"proposed": True} if proposed else {})}]), lead_tz, None,
                        iso(S.now() + timedelta(hours=fconfig.HOLD_HOURS)), iso(S.now())))
     return {"status": "ok", "n": n, "start": s_iso, "end": e_iso}
 
@@ -347,7 +350,8 @@ def _drop_own_freebusy(flow_id: str, busy: list[dict]) -> list[dict]:
     return [b for b in busy if b.get("id") or (iso(utc(b["start"])), iso(utc(b["end"]))) not in mine]
 
 
-def recheck(flow_id: str, start, *, provider=None, lead_tz: str | None = None, exclude_ids=()) -> list[str]:
+def recheck(flow_id: str, start, *, provider=None, lead_tz: str | None = None, exclude_ids=(),
+            proposed: bool = False) -> list[str]:
     """Re-read the calendar around `start`: [] if it is still bookable, else the problems.
     Raises when the calendar can't be read (callers fail closed)."""
     provider = provider or get_provider()
@@ -355,6 +359,8 @@ def recheck(flow_id: str, start, *, provider=None, lead_tz: str | None = None, e
     now = S.now()
     busy = provider.busy(s - timedelta(days=1), s + timedelta(days=1), fconfig.CALENDARS_TO_CHECK)
     busy = _drop_own_freebusy(flow_id, list(busy)) + other_busy(flow_id, now)
+    if proposed:   # D118: the lead named this time -> calendar-free + sane hours is enough
+        return S.proposed_problems(s, busy, now=now, exclude_ids=set(own_hold_ids(flow_id)) | set(exclude_ids))
     return S.slot_problems(s, busy, now=now, lead_tz=lead_tz, check_notice=False,
                            min_lead_minutes=fconfig.BUFFER_BEFORE_MIN,
                            exclude_ids=set(own_hold_ids(flow_id)) | set(exclude_ids))
@@ -380,7 +386,8 @@ def confirm(flow_id: str, n: int, *, provider=None, attendee: str | None = None,
     s, e = utc(slot["start"]), utc(slot["end"])
     s_iso, e_iso = iso(s), iso(e)
     try:
-        problems = recheck(flow_id, s, provider=provider, lead_tz=lead_tz)     # (b) and (c): right before create
+        problems = recheck(flow_id, s, provider=provider, lead_tz=lead_tz,     # (b) and (c): right before create
+                           proposed=bool(slot.get("proposed")))
         if relaxed:                                                            # a person chose this exact time
             problems = [x for x in problems if x in ("buffer", "past")]
     except Exception as ex:  # noqa: BLE001 - fail closed

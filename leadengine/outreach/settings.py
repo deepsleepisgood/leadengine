@@ -68,6 +68,9 @@ ALLOW_REAL_RECIPIENTS = _str("ALLOW_REAL_RECIPIENTS", "no").lower() in ("yes", "
 EMAIL_PROVIDER = _str("EMAIL_PROVIDER", "dryrun").lower()     # dryrun | gmail | resend
 DAILY_SEND_CAP = _int("DAILY_SEND_CAP", 10)                   # all sends, manual + auto, per UTC day
 COMPANY_COOLDOWN_DAYS = _int("COMPANY_COOLDOWN_DAYS", 30)     # one email per company per N days
+# D119 (demo day): "yes" = an approved email goes out immediately: no send window, no 24 h thread gap, no daily
+# cap, no company cooldown. Safety rules stay (DEMO_REDIRECT_TO, suppression list, provider checks). Default no.
+SEND_NOW = _str("SEND_NOW", "no").lower() in ("yes", "true", "1", "on")
 
 # Gmail (OAuth). Secrets live OUTSIDE the repo, by default in ~/.leadengine/.
 SECRETS_DIR = Path(_str("LEADENGINE_SECRETS_DIR", str(Path.home() / ".leadengine")))

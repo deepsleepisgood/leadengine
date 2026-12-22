@@ -596,9 +596,11 @@ def approve(draft_id: int, body: ApproveIn | None = None):
     engine_approve = _optional("engine", "approve_draft")
     if engine_approve:   # captures the edit (AI text vs final text) and sets the Message-ID for threading
         try:
-            return engine_approve(draft_id, actor="human_override" if failed else "human")
+            res = engine_approve(draft_id, actor="human_override" if failed else "human")
         except ValueError as e:
             raise HTTPException(400, str(e))
+        _wake_engine()
+        return res
     enqueue = _need("outbox", "enqueue")
     oid = enqueue(d["flow_id"], d["step_key"], d["kind"], draft_id)
     with db.connect() as c:
@@ -607,8 +609,18 @@ def approve(draft_id: int, body: ApproveIn | None = None):
         c.execute("INSERT INTO decisions(flow_id, prompt_name, prompt_version, final_action, validators_passed, created_at) "
                   "VALUES (?,?,?,?,?,?)", (d["flow_id"], d.get("prompt_name"), d.get("prompt_version"),
                                            "human_approved" + ("_override" if failed else ""), int(not failed), _now_iso()))
+    _wake_engine()
     return {"ok": True, "outbox_id": oid, "status": "queued" if oid else "approved",
             "note": None if oid else "an outbox row for this step already exists (exactly-once)"}
+
+
+def _wake_engine() -> None:
+    """D118: send an approved email on the next pass right away (the serve loop), not after the poll interval."""
+    try:
+        from .. import web
+        web.wake()
+    except Exception:  # noqa: BLE001
+        pass
 
 
 @router.put("/api/flow/review/{draft_id}")

@@ -104,6 +104,33 @@ def _rules_reading(text: str) -> dict:
     return {"label": "unclear", "confidence": 0.3, "reason": "no clear signal", "quote": "", "judge": "rules"}
 
 
+def _flat(s: str) -> str:
+    return re.sub(r"\s+", " ", s or "").strip().lower()
+
+
+_GREETING = re.compile(r"^(hi|hello|hey|dear|thanks|thank you|best|regards|cheers)\b[^.?!]{0,40}[,!.]?$", re.I)
+
+
+def _in_text(quote: str, text: str) -> str:
+    """The quote if it is the lead's own words (D118: compared with whitespace collapsed, because Gmail hard-wraps
+    lines), never a bare greeting or sign-off; else ""."""
+    q = re.sub(r"\s+", " ", quote or "").strip()
+    if not q or _GREETING.match(q) or _flat(q) not in _flat(text):
+        return ""
+    return q
+
+
+def _deciding_sentence(text: str) -> str:
+    """Fallback quote: the first sentence that proposes a time or asks something, else the first that isn't a greeting."""
+    flat = re.sub(r"^(hi|hello|hey|dear)\b[^,.!?]{0,40}[,!]\s*", "", re.sub(r"\s+", " ", text or "").strip(), flags=re.I)
+    sents = [s.strip() for s in re.split(r"(?<=[.?!])\s+", flat) if s.strip()]
+    sents = [s for s in sents if not _GREETING.match(s)]
+    for s in sents:
+        if re.search(r"\b(\d{1,2}(:\d{2})?\s*(am|pm)|call|meet|meeting|available|works?)\b|\?", s, re.I):
+            return s[:160]
+    return (sents[0] if sents else "")[:160]
+
+
 def _check(res) -> str | None:
     if not isinstance(res, dict) or res.get("label") not in MAIN:
         return "label must be one of " + ", ".join(MAIN)
@@ -122,9 +149,7 @@ def read_reply(text: str) -> dict:
                               flow_id=None, schema_check=_check, temperature=0.0)
     if not res or _check(res):
         return _rules_reading(text)
-    quote = (res.get("quote") or "").strip().strip('"')
-    if quote and quote.lower() not in (text or "").lower():
-        quote = ""                       # a quote must be the lead's own words; drop anything paraphrased
+    quote = _in_text((res.get("quote") or "").strip().strip('"'), text)   # the lead's own words, or nothing
     return {"label": res["label"], "confidence": float(res.get("confidence") or 0), "reason": res.get("reason") or "",
             "quote": quote, "judge": "model"}
 
@@ -420,16 +445,22 @@ def thread(flow_id: str):
         dec = _rows("SELECT output_json FROM decisions WHERE flow_id=? AND prompt_name='classifier' AND created_at>=? "
                     "ORDER BY created_at LIMIT 1", (flow_id, last["at"]))
         out = json.loads(dec[0]["output_json"]) if dec and dec[0]["output_json"] else {}
+        also_asked = False
+        if last["classified_intent"] == "question" and out.get("secondary_intent") == "interested":
+            # D118: "question + wants the call" is routed as a question (so it gets answered first), but the lead
+            # IS interested: show that, with the question as a note.
+            agent, also_asked = "interested", True
         rd = (_rows("SELECT * FROM reply_readings WHERE message_id=?", (last["id"],)) or [None])[0]
         text = last["body_clean"] or _clean_inbound(last["body"])
-        quote = (rd or {}).get("quote") or ""
+        quote = _in_text(out.get("quote") or "", text) or _in_text((rd or {}).get("quote") or "", text)
         score = round(abs(POS[agent] - POS[rd["label"]]), 2) if rd and agent in POS and rd["label"] in POS else None
         reading = {"label": LABEL.get(agent, agent), "label_key": agent, "raw_intent": last["classified_intent"],
                    "confidence": last["confidence"],
                    "others": [LABEL[k] for k in MAIN if k != agent],
-                   "reason": out.get("summary") or "",
-                   "quote": quote or (text.split("\n")[0][:160] if text else ""),
-                   "quote_from": "second reader" if quote else "first line of the reply",
+                   "reason": (out.get("summary") or "") + (" (also asked a question; the agent answers it first)"
+                                                           if also_asked else ""),
+                   "quote": quote or _deciding_sentence(text),
+                   "quote_from": "model" if quote else "the deciding sentence",
                    "reader": {"label": LABEL.get(rd["label"]), "reason": rd["reason"], "judge": rd["judge"],
                               "score": score} if rd else None}
     f = flows[flow_id]

@@ -107,7 +107,8 @@ def _is_dummy() -> bool:
 class _Pass:
     def __init__(self, sender=None, provider=None, source=None):
         self.sender, self.provider, self.source = sender, provider, source
-        config.DEMO_PACE = _is_dummy()           # dummy leads only: no 24 h gap, no send window
+        # dummy leads, or SEND_NOW=yes (D119, demo day): no 24 h gap, no send window
+        config.DEMO_PACE = _is_dummy() or osettings.SEND_NOW
         self.down: dict[str, str] = {}          # service -> retry_at: not called again this pass
         self.alts: dict[str, dict] = {}         # flow_id -> booked_change decision with alternatives
         self.bc: dict[str, dict] = {}           # flow_id -> latest booked_change decision
@@ -404,7 +405,7 @@ def _parse_slot(p: _Pass, fid: str, mid: int, text: str, res: dict | None = None
         # D103: the lead named one exact time ("4pm instead of 3pm", or "okay" to the time we proposed).
         # Free on the calendar and inside the rules -> book it now; otherwise offer the closest free times.
         st = flowstore.load(fid)
-        r = booking.add_exact(fid, prop, provider=p.cal(), lead_tz=(st.get("who") or {}).get("tz"))
+        r = booking.add_exact(fid, prop, provider=p.cal(), lead_tz=(st.get("who") or {}).get("tz"), proposed=True)
         if r["status"] == "ok":
             data.update(intent="confirm_slot", chosen_n=r["n"], reason="lead proposed this exact time",
                         added_slot={"n": r["n"], "start": r["start"], "end": r["end"]})
@@ -743,7 +744,7 @@ def _do_slots(p: _Pass, fid: str, eff: dict, depth: int) -> None:
         if asked:
             # D104: "Interested, can we do it at 7pm tomorrow?" -> book that time if it is free, else offer
             # the free times closest to it (before, the agent ignored it and offered three other times).
-            r = booking.add_exact(fid, asked, provider=p.cal(), lead_tz=(st.get("who") or {}).get("tz"))
+            r = booking.add_exact(fid, asked, provider=p.cal(), lead_tz=(st.get("who") or {}).get("tz"), proposed=True)
             if r["status"] == "ok":
                 b = booking.confirm(fid, r["n"], provider=p.cal())
                 if b.get("status") in ("booked", "already_booked"):
@@ -751,7 +752,12 @@ def _do_slots(p: _Pass, fid: str, eff: dict, depth: int) -> None:
                                    "data": {k: b.get(k) for k in ("ev", "start", "end", "link", "att", "invite_uid")}},
                           depth)
                     return
-            _save_pending(fid, note=f"{_fmt_my_time(asked)} is taken on my side, so here are the closest times I have.")
+            probs = set(r.get("problems") or []) if r.get("status") == "busy" else set()
+            if probs & {"buffer", "double_booking"}:
+                note = f"I already have something on at {_fmt_my_time(asked)}, so here are the closest times I have."
+            else:
+                note = f"I can't do {_fmt_my_time(asked)}, so here are the closest times I have."
+            _save_pending(fid, note=note)
             eff = {**eff, "near": asked}
     dec = p.alts.pop(fid, None)
     why = ""
@@ -1316,11 +1322,12 @@ def send_checks(row: dict, sender=None) -> tuple:
         if not osettings.POSTAL_ADDRESS:
             return False, "guardrail: POSTAL_ADDRESS is not set"
     if row["kind"] not in S.EXEMPT_GAP:
-        if _sends_today() >= osettings.DAILY_SEND_CAP:
+        if not osettings.SEND_NOW and _sends_today() >= osettings.DAILY_SEND_CAP:
             tomorrow = (now + timedelta(days=1)).replace(hour=0, minute=5, second=0)
             return False, f"cap: daily send cap reached ({osettings.DAILY_SEND_CAP})", clock.iso(tomorrow)
         tz = (st.get("who") or {}).get("tz")
-        if not config.DEMO_PACE and not clock.in_send_window(now, tz, config.SEND_WINDOW):
+        # D118: the window is for unprompted emails; an answer to a lead who just wrote goes out at once
+        if not config.DEMO_PACE and not S.answering(st["st"]) and not clock.in_send_window(now, tz, config.SEND_WINDOW):
             nxt = clock.next_send_time(now, tz, config.SEND_WINDOW, config.SEND_JITTER_MIN, seed=row["id"])
             return False, "window: outside the send window", clock.iso(nxt)
         last = clock.parse(st["st"].get("last_out"))

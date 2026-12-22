@@ -52,6 +52,14 @@ def _poll_minutes(engine) -> float:
     return max(0.5, float(fcfg.POLL_MINUTES))
 
 
+_wake = threading.Event()
+
+
+def wake() -> None:
+    """Run the next engine pass now (after an approval) instead of waiting for the poll interval."""
+    _wake.set()
+
+
 def flow_tick_loop(stop: threading.Event) -> None:
     while not stop.is_set():
         engine = _flow_engine()
@@ -64,7 +72,8 @@ def flow_tick_loop(stop: threading.Event) -> None:
         except Exception as e:   # a failing tick must never kill the dashboard; resilience handles outages
             print(f"[flow] tick failed: {type(e).__name__}: {e}", flush=True)
         _check_outcomes()
-        stop.wait(_poll_minutes(engine) * 60)
+        _wake.wait(_poll_minutes(engine) * 60)   # D118: approve() wakes it so the email goes out at once
+        _wake.clear()
 
 
 def _check_outcomes() -> None:
@@ -81,8 +90,14 @@ def _check_outcomes() -> None:
         print(f"[flow] reply check skipped: {type(e).__name__}", flush=True)
 
 
+class _Stop(threading.Event):
+    def set(self):   # stopping also wakes the loop so it exits promptly
+        super().set()
+        _wake.set()
+
+
 def start_flow_ticker() -> threading.Event:
-    stop = threading.Event()
+    stop = _Stop()
     threading.Thread(target=flow_tick_loop, args=(stop,), daemon=True, name="flow-tick").start()
     return stop
 

@@ -105,9 +105,9 @@ def check_send(draft: dict, company: dict, contact: dict | None, mode: str = "ma
     if shadow:
         return {"ok": not blocks, "blocks": blocks, "warnings": warnings, "to": to, "to_status": status,
                 "provider": None, "real": False}
-    if store.sends_today() >= settings.DAILY_SEND_CAP:
+    if not settings.SEND_NOW and store.sends_today() >= settings.DAILY_SEND_CAP:
         blocks.append(f"Daily send cap reached ({settings.DAILY_SEND_CAP})")
-    last = store.last_send_to_company(company["id"], settings.COMPANY_COOLDOWN_DAYS)
+    last = None if settings.SEND_NOW else store.last_send_to_company(company["id"], settings.COMPANY_COOLDOWN_DAYS)
     if last:
         blocks.append(f"{company['name']} was already emailed on {last['sent_at'][:10]} "
                       f"(one email per company per {settings.COMPANY_COOLDOWN_DAYS} days)")
