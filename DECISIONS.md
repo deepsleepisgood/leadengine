@@ -927,3 +927,9 @@ NuPlay AI dry run: "what does the demo cover? ... a meeting at 1:00 PM on Friday
 - Booked-change openings lose a leading greeting in code (`writers._strip_greeting`).
 - **No-reply thresholds (unchanged):** follow-ups at 3, 5, 7 business days after the previous email (max 3), then a closing note and close; unanswered slot offers nudged after 2 and 2 business days, then a person.
 - **Result:** rehearsal ALL CHECKS PASSED (17 replies, 7 leads, new Fernhill/Gladstone "no" cases); `flow demo` 17/17 (new: silent after the win-back).
+
+## D125: Demo-day shape: three leads, one reply inbox (23 Dec 2026)
+- `DEMO_REDIRECT_TO=info@dayoneconsulting.in` (outreach.env) for the demo; `ALERT_EMAIL` stays on the owner's Gmail so internal alerts never reach that inbox. Revert after the demo.
+- **Matching a fresh email:** with several open leads on one reply inbox, a reply whose thread we cannot find is matched by its subject (our subject, or the company name in it), and, only when it has no thread headers, by the company name in the body. Only when exactly one open lead fits; otherwise a person decides (unmatched queue). `inbound._match_by_content`.
+- **Park replies need no ask:** a reply whose next_action is `park_with_date` ("mostly timing, busy until Q2" → "I'll check back in Q2") is verified against "acknowledge and say when you will check back; no ask is needed" instead of the default "then one small ask", which held it.
+- `scripts/demo_trio_rehearsal.py`: the demo exactly (three leads, one inbox, real model; one reply written as a fresh email). ALL CHECKS PASSED. Unit tests OK.

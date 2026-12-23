@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from email.utils import getaddresses, parseaddr
 
 from .. import db
+from ..outreach import settings as osettings
 from . import resilience
 
 TERMINAL = {"call_held", "closed_not_interested", "closed_no_response", "closed_wrong_person", "closed_cancelled",
@@ -367,13 +368,68 @@ def resolve(msg: InboundMessage) -> str | None:
     sender = (msg.from_addr or "").strip().lower()
     if not sender:
         return None
-    if msg.in_reply_to or [r for r in (msg.references or []) if r]:
+    threaded = bool(msg.in_reply_to or [r for r in (msg.references or []) if r])
+    fid = _match_by_content(msg, sender, use_body=not threaded)
+    if fid:
+        return fid
+    if threaded:
         # D122: it answers an email thread we have no record of (another lead's, or one that was cleared). With
         # the demo redirect every reply comes from the same inbox, so the sender says nothing about which lead
         # it is: a person decides (unmatched queue) instead of it landing on whichever flow is still open.
         return None
     hits =[f["flow_id"] for f in _flow_rows() if _state_name(f["state"]) not in TERMINAL and sender in accepted_senders(f)]
     return hits[0] if len(hits) == 1 else None
+
+
+_RE_PREFIX = re.compile(r"^\s*((re|fwd?|aw|sv)\s*:\s*)+", re.I)
+
+
+def _norm_subject(subj: str | None) -> str:
+    s = _RE_PREFIX.sub("", subj or "")
+    prefix = (osettings.DEMO_SUBJECT_PREFIX or "").strip()
+    if prefix and s.startswith(prefix):
+        s = s[len(prefix):]
+    return re.sub(r"\s+", " ", s).strip().lower()
+
+
+def _first_subject(fid: str) -> str:
+    with db.connect() as c:
+        r = c.execute("SELECT subject FROM messages WHERE flow_id=? AND direction='out' AND subject IS NOT NULL "
+                      "ORDER BY id LIMIT 1", (fid,)).fetchone()
+    return (r[0] if r else "") or ""
+
+
+def _names_in(text: str, flows: list[dict]) -> list[dict]:
+    low = (text or "").lower()
+    out = []
+    for f in flows:
+        org = str(((f.get("state") or {}).get("who") or {}).get("org") or "").strip().lower()
+        if len(org) >= 3 and re.search(r"(?<![a-z0-9])" + re.escape(org) + r"(?![a-z0-9])", low):
+            out.append(f)
+    return out
+
+
+def _match_by_content(msg: InboundMessage, sender: str, *, use_body: bool) -> str | None:
+    """D125: with the demo redirect, several open leads share one reply inbox. A reply whose thread we cannot
+    find (their agent wrote a fresh email, or the mail client dropped the headers) is matched by its subject
+    (our subject, or the company name in it), then, when it has no thread headers at all, by the company name
+    in the body. Only when exactly ONE open lead fits; otherwise None (a person decides)."""
+    cands = [f for f in _flow_rows() if _state_name(f["state"]) not in TERMINAL and sender in accepted_senders(f)]
+    if not cands:
+        return None
+    subj = _norm_subject(msg.subject)
+    if subj:
+        hits = [f for f in cands if _norm_subject(_first_subject(f["flow_id"])) == subj]
+        if len(hits) == 1:
+            return hits[0]["flow_id"]
+        hits = _names_in(msg.subject or "", cands)
+        if len(hits) == 1:
+            return hits[0]["flow_id"]
+    if use_body:
+        hits = _names_in(clean_body(msg.body_text, msg.body_html)[:2000], cands)
+        if len(hits) == 1:
+            return hits[0]["flow_id"]
+    return None
 
 
 # --- ingest --------------------------------------------------------------------------------------

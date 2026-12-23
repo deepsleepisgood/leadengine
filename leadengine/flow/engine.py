@@ -1122,6 +1122,11 @@ def _do_write(p: _Pass, fid: str, eff: dict, *, depth: int = 0, regen_of: dict |
         if new_state == "handed_to_human":
             forced_hold = "the agent asked for a person: suggested reply only"
         st = flowstore.load(fid)
+    if kind == "reply" and draft.get("next_action") == "park_with_date":
+        # D125: "mostly timing, we're busy until Q2" -> the agent parks the lead and says when it will check back.
+        # That email needs no ask; the default goal ("then one small ask") made the verifier hold it.
+        ctx = dict(ctx, state_goal="acknowledge their reason and say when you will check back (or that they can "
+                                   "reply any time); no ask is needed")
     results = validators.validate(draft, ctx)
     vres = validators.verify(draft, ctx, results)
     if any(str(r.get("detail", "")).startswith("verifier unavailable") for r in vres) and not p.llm_ok(fid):

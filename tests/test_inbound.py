@@ -20,9 +20,9 @@ CASES = Path(__file__).parent / "prompts"
 T0 = datetime(2026, 12, 21, 9, 0, tzinfo=timezone.utc)
 
 
-def flow_state(fid, state="awaiting_reply", email="priya@acme.example", known=()):
+def flow_state(fid, state="awaiting_reply", email="priya@acme.example", known=(), org=None):
     return {"id": fid, "rev": 1, "v": 1,
-            "who": {"co": 1, "ct": 1, "name": "Priya N", "email": email, "known_senders": list(known)},
+            "who": {"co": 1, "ct": 1, "name": "Priya N", "email": email, "known_senders": list(known), "org": org},
             "st": {"state": state, "stage": "", "owner": "agent"}}
 
 
@@ -41,9 +41,10 @@ class Base(unittest.TestCase):
         core_config.DB_PATH = self._db
         self.tmp.cleanup()
 
-    def make_flow(self, fid, *, state="awaiting_reply", email="priya@acme.example", known=(), keys=(), company=None):
+    def make_flow(self, fid, *, state="awaiting_reply", email="priya@acme.example", known=(), keys=(), company=None,
+                  org=None, subject=None):
         self._n += 1
-        st = flow_state(fid, state, email, known)
+        st = flow_state(fid, state, email, known, org)
         with db.connect() as c:
             c.execute("INSERT INTO flow_state(flow_id, company_id, contact_id, rev, state_json, state_hash, active,"
                       " created_at, updated_at) VALUES (?,?,?,?,?,?,1,?,?)",
@@ -51,6 +52,10 @@ class Base(unittest.TestCase):
                        "2026-12-20T00:00:00Z"))
             for kt, kv in keys:
                 c.execute("INSERT INTO flow_keys VALUES (?,?,?,?)", (kt, kv, fid, "2026-12-20T00:00:00Z"))
+            if subject:
+                c.execute("INSERT INTO messages(flow_id, direction, kind, provider_message_id, subject, at, created_at) "
+                          "VALUES (?,?,?,?,?,?,?)", (fid, "out", "first_touch", f"out-{fid}", subject,
+                                                    "2026-12-20T00:00:00Z", "2026-12-20T00:00:00Z"))
         return st
 
     def msg(self, pid, frm="priya@acme.example", **kw):
@@ -91,6 +96,33 @@ class TestResolve(Base):
         self.make_flow("fl_A", email="me@inbox.example", keys=[("provider_thread", "thr_A")])
         m = self.msg("g1", frm="me@inbox.example", provider_thread_id="thr_gone", in_reply_to="<gone@mail.gmail.com>",
                      references=["<gone@mail.gmail.com>"])
+        self.assertIsNone(I.resolve(m))
+
+    def _three(self):
+        for fid, org in (("fl_A", "Dotfile"), ("fl_B", "Edgecom"), ("fl_C", "Viktor")):
+            self.make_flow(fid, email="demo@inbox.example", org=org, subject=f"{org} + compliance automation")
+
+    def test_shared_inbox_fresh_email_matched_by_subject(self):
+        # D125: three open leads, one reply inbox; their agent wrote a fresh email (no thread headers)
+        self._three()
+        self.assertEqual(I.resolve(self.msg("g1", frm="demo@inbox.example", subject="Re: Edgecom + compliance automation")),
+                         "fl_B")
+        self.assertEqual(I.resolve(self.msg("g2", frm="demo@inbox.example", subject="About Viktor")), "fl_C")
+
+    def test_shared_inbox_fresh_email_matched_by_company_in_body(self):
+        self._three()
+        m = self.msg("g1", frm="demo@inbox.example", subject="Hello",
+                     body_text="Hi Arnav, at Dotfile we would like to see a demo next week.")
+        self.assertEqual(I.resolve(m), "fl_A")
+
+    def test_shared_inbox_ambiguous_is_never_guessed(self):
+        self._three()
+        self.assertIsNone(I.resolve(self.msg("g1", frm="demo@inbox.example", subject="Hello", body_text="Sure.")))
+        m = self.msg("g2", frm="demo@inbox.example", subject="Hello", body_text="Dotfile and Viktor both said yes.")
+        self.assertIsNone(I.resolve(m))
+        # threaded reply to an unknown thread: the subject may match, the body may not
+        m = self.msg("g3", frm="demo@inbox.example", subject="Re: NuPlay AI + compliance automation",
+                     in_reply_to="<gone@x>", references=["<gone@x>"], body_text="Edgecom")
         self.assertIsNone(I.resolve(m))
 
     def test_unknown_sender_none(self):
