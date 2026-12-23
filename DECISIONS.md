@@ -938,3 +938,8 @@ NuPlay AI dry run: "what does the demo cover? ... a meeting at 1:00 PM on Friday
 - A full run takes ~10 minutes (run #3: 470 news items, 20 companies researched, 12 ICP-fit, 10 POC emails, 10 drafts). Too long for a 90-second slot.
 - `FAST_RUN=yes` (outreach.env): "Run now" replays the latest full run's log, compressed into `FAST_RUN_SECONDS` (60), copies its candidate list, moves its companies to the new run and finishes with the same stats. No web fetches, model calls, search queries or Hunter credits. The first log line says it is a replay of saved results. `pipeline._replay`.
 - Revert to `FAST_RUN=no` after the demo.
+
+## D127: System menu switches did nothing (23 Dec 2026)
+- **Symptom (demo):** Global pause and the "Autopilot after the first email" switches in the System menu did not respond. The first-email autopilot switch worked (it has its own click handler).
+- **Cause:** `#sysPop` stopped click propagation (to keep the menu open), and flow.js handles those switches with a document-level listener, so the clicks never reached it. Present since the initial commit.
+- **Fix:** removed the stopPropagation; the document click handler now keeps the menu open when the click is inside it. Verified in a browser: the switch call goes through and the menu stays open.

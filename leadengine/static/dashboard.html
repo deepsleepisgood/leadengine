@@ -913,8 +913,12 @@ window.showView = showView;
 document.querySelectorAll("#nav [data-v]").forEach(b => b.onclick = e => { e.stopPropagation(); showView(b.dataset.v); });
 $("[data-more]").onclick = e => { e.stopPropagation(); $("#moreMenu").hidden = !$("#moreMenu").hidden; $("#sysPop").hidden = true; };
 $("#sysBtn").onclick = e => { e.stopPropagation(); $("#sysPop").hidden = !$("#sysPop").hidden; $("#moreMenu").hidden = true; };
-$("#sysPop").addEventListener("click", e => e.stopPropagation());
-document.addEventListener("click", () => { $("#moreMenu").hidden = true; $("#sysPop").hidden = true; });
+// D127: no stopPropagation on #sysPop: it swallowed clicks on the Global pause / autopilot-scope switches
+// (flow.js listens on document), so they did nothing. Clicks inside the popover just keep it open.
+document.addEventListener("click", e => {
+  $("#moreMenu").hidden = true;
+  if (!e.target.closest("#sysPop")) $("#sysPop").hidden = true;
+});
 ["#q", "#fFit", "#fStatus"].forEach(s => $(s).addEventListener("input", renderAll));
 $("#runBtn").onclick = async () => { try { await api("/api/runs", {method: "POST"}); } catch (e) { alert(e.message); } load(); };
 
