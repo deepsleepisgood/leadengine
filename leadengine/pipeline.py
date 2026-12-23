@@ -30,6 +30,10 @@ def run_daily(trigger: str = "manual") -> int | None:
         return None
     try:
         db.init()
+        if _fast_run_on():
+            src = _replay_source()
+            if src:
+                return _replay(src, trigger)
         run_id = db.start_run(trigger)
 
         def log(msg: str) -> None:
@@ -52,6 +56,63 @@ def run_daily(trigger: str = "manual") -> int | None:
         return run_id
     finally:
         _run_lock.release()
+
+
+# --- D126: fast run for a live demo ----------------------------------------------------------------
+# FAST_RUN=yes (outreach.env): "Run now" replays the latest full run (same log, same companies, contacts and
+# drafts) compressed into about FAST_RUN_SECONDS, with no new web fetches, model calls or Hunter credits. The
+# log says so in its first line. FAST_RUN=no (default) runs the real pipeline.
+def _fast_run_on() -> bool:
+    import os
+    return (os.getenv("FAST_RUN") or "no").strip().lower() in ("1", "yes", "true", "on")
+
+
+def _replay_source() -> dict | None:
+    for r in db.list_runs(50):
+        if r.get("status") == "done" and r.get("trigger") != "replay" and (r.get("stats") or {}).get("icp_fit"):
+            return db.get_run(r["id"])
+    return None
+
+
+def _replay(src: dict, trigger: str) -> int:
+    import os
+    import time
+    try:
+        total = float(os.getenv("FAST_RUN_SECONDS") or 60)
+    except ValueError:
+        total = 60.0
+    run_id = db.start_run("replay")
+    lines = [ln for ln in (src.get("log") or "").splitlines() if ln.strip()]
+
+    def ts(ln):
+        try:
+            h, m, sec = (int(x) for x in ln[:8].split(":"))
+            return h * 3600 + m * 60 + sec
+        except ValueError:
+            return None
+
+    stamps = [ts(ln) for ln in lines]
+    known = [t for t in stamps if t is not None]
+    span = max(1, (known[-1] - known[0]) if len(known) > 1 else 1)
+    scale = total / span
+    prev = None
+    db.append_log(run_id, f"{datetime.now():%H:%M:%S} Fast demo run: replaying today's research from run #{src['id']} "
+                          f"(saved results, no new lookups)")
+    for ln, t in zip(lines, stamps):
+        if t is not None and prev is not None and t >= prev:
+            time.sleep(min(3.0, (t - prev) * scale))
+        if t is not None:
+            prev = t
+        body = ln[9:] if t is not None else ln
+        if body.startswith(f"Run #{src['id']} "):
+            body = body.replace(f"Run #{src['id']}", f"Run #{run_id}", 1)
+        db.append_log(run_id, f"{datetime.now():%H:%M:%S} {body}")
+    for c in db.list_candidates(src["id"]):
+        db.add_candidate(run_id, c, bool(c.get("selected")), c.get("skip_reason"))
+    with db.connect() as c:
+        c.execute("UPDATE companies SET run_id=? WHERE run_id=?", (run_id, src["id"]))
+    db.finish_run(run_id, "done", src.get("stats") or {})
+    return run_id
 
 
 def _run(run_id: int, log, stats: dict) -> None:

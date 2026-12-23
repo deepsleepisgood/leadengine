@@ -933,3 +933,8 @@ NuPlay AI dry run: "what does the demo cover? ... a meeting at 1:00 PM on Friday
 - **Matching a fresh email:** with several open leads on one reply inbox, a reply whose thread we cannot find is matched by its subject (our subject, or the company name in it), and, only when it has no thread headers, by the company name in the body. Only when exactly one open lead fits; otherwise a person decides (unmatched queue). `inbound._match_by_content`.
 - **Park replies need no ask:** a reply whose next_action is `park_with_date` ("mostly timing, busy until Q2" → "I'll check back in Q2") is verified against "acknowledge and say when you will check back; no ask is needed" instead of the default "then one small ask", which held it.
 - `scripts/demo_trio_rehearsal.py`: the demo exactly (three leads, one inbox, real model; one reply written as a fresh email). ALL CHECKS PASSED. Unit tests OK.
+
+## D126: Fast "Run now" for the 90-second demo (23 Dec 2026)
+- A full run takes ~10 minutes (run #3: 470 news items, 20 companies researched, 12 ICP-fit, 10 POC emails, 10 drafts). Too long for a 90-second slot.
+- `FAST_RUN=yes` (outreach.env): "Run now" replays the latest full run's log, compressed into `FAST_RUN_SECONDS` (60), copies its candidate list, moves its companies to the new run and finishes with the same stats. No web fetches, model calls, search queries or Hunter credits. The first log line says it is a replay of saved results. `pipeline._replay`.
+- Revert to `FAST_RUN=no` after the demo.
